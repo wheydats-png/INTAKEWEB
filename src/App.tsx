@@ -6,7 +6,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Building2,
-  Database,
   FileText,
   LayoutDashboard,
   Lock,
@@ -16,6 +15,8 @@ import {
   PanelLeftOpen,
   Plus,
   QrCode,
+  RefreshCw,
+  Settings,
   Sun,
   X,
 } from 'lucide-react';
@@ -40,9 +41,11 @@ import {
   Center,
   ChildRecord,
   LocalSnapshot,
+  SystemUpdateCheckResult,
 } from './types/bnis';
 import { beneficiaryTypeLabel, formatChildIntakeName } from './utils/formatters';
 import { PdfDocumentType, generateOfficialPdf } from './utils/pdfStudio';
+import { APP_VERSION, checkForSystemUpdates } from './utils/updater';
 
 type WorkspaceView = 'DASHBOARD' | 'ROSTER' | 'BATCH_WEIGHING' | 'BNIS_TRACKER' | 'DOCUMENT_STUDIO' | 'BACKUP';
 
@@ -61,6 +64,10 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [snapshots, setSnapshots] = useState<LocalSnapshot[]>([]);
   const [pinUnlocked, setPinUnlocked] = useState(false);
+
+  const [appVersion, setAppVersion] = useState<string>(APP_VERSION);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateState, setUpdateState] = useState<SystemUpdateCheckResult | null>(null);
 
   const [view, setView] = useState<WorkspaceView>('DASHBOARD');
   const [activeCenterId, setActiveCenterId] = useState<string | null>(null);
@@ -96,11 +103,11 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3200);
+    const t = setTimeout(() => setToast(null), 3500);
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Initial Offline DB Boot
+  // Initial Offline DB Boot & Desktop Version Read
   useEffect(() => {
     let mounted = true;
     void storageAdapter.loadAll().then((data) => {
@@ -114,6 +121,11 @@ export default function App() {
       }
       setLoading(false);
     });
+    if (window.bnisDesktop?.getAppVersion) {
+      void window.bnisDesktop.getAppVersion().then((v) => {
+        if (mounted && v) setAppVersion(v);
+      });
+    }
     return () => {
       mounted = false;
     };
@@ -139,7 +151,7 @@ export default function App() {
     [activeCenter, childrenRecords]
   );
 
-  // Desktop Keyboard Shortcuts (Ctrl+N New Child/Center, Ctrl+P Print Studio)
+  // Desktop Keyboard Shortcuts (Ctrl+N New Child/Center)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
@@ -166,6 +178,27 @@ export default function App() {
     const next: AppSettings = { ...settings, ...patch };
     setSettings(next);
     await storageAdapter.saveSettings(next);
+  };
+
+  const handleCheckForUpdates = async (customUrl?: string) => {
+    setCheckingUpdate(true);
+    try {
+      const feedUrl = customUrl !== undefined ? customUrl : settings.updateFeedUrl;
+      const result = await checkForSystemUpdates(feedUrl);
+      setUpdateState(result);
+      await handleUpdateSettings({ lastUpdateCheckAt: result.checkedAt });
+      if (result.status === 'update-available') {
+        notify(`Update available: v${result.latestVersion}! Open Settings to upgrade in-place.`);
+      } else if (result.status === 'pwa-ready') {
+        notify('A new build is ready. Open Settings to apply without losing data.');
+      } else if (result.status === 'up-to-date') {
+        notify(`BNIS Intake v${result.currentVersion} is up to date.`);
+      } else if (result.status === 'offline') {
+        notify('Offline: connect briefly to check for system updates.');
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
   };
 
   const handleSaveCenter = async (center: Center) => {
@@ -276,7 +309,9 @@ export default function App() {
       activeCenter,
       activeCenterChildren,
       settings.defaultPaperSize,
-      settings.customLogoDataUrl
+      settings.customLogoDataUrl,
+      settings.lguLogoDataUrl,
+      settings.bagongPilipinasLogoDataUrl
     );
     res.doc.save(res.filename);
     URL.revokeObjectURL(res.blobUrl);
@@ -293,6 +328,8 @@ export default function App() {
       settings: {
         defaultPaperSize: settings.defaultPaperSize,
         customLogoDataUrl: settings.customLogoDataUrl,
+        lguLogoDataUrl: settings.lguLogoDataUrl,
+        bagongPilipinasLogoDataUrl: settings.bagongPilipinasLogoDataUrl,
       },
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -315,8 +352,18 @@ export default function App() {
     setChildrenRecords(res.children);
     const reloaded = await storageAdapter.loadAll();
     setSnapshots(reloaded.snapshots);
+    const settingsPatch: Partial<AppSettings> = {};
     if (payload.settings?.customLogoDataUrl !== undefined) {
-      await handleUpdateSettings({ customLogoDataUrl: payload.settings.customLogoDataUrl });
+      settingsPatch.customLogoDataUrl = payload.settings.customLogoDataUrl;
+    }
+    if (payload.settings?.lguLogoDataUrl !== undefined) {
+      settingsPatch.lguLogoDataUrl = payload.settings.lguLogoDataUrl;
+    }
+    if (payload.settings?.bagongPilipinasLogoDataUrl !== undefined) {
+      settingsPatch.bagongPilipinasLogoDataUrl = payload.settings.bagongPilipinasLogoDataUrl;
+    }
+    if (Object.keys(settingsPatch).length > 0) {
+      await handleUpdateSettings(settingsPatch);
     }
     notify(
       mode === 'merge'
@@ -337,7 +384,9 @@ export default function App() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F2F5FA] dark:bg-[#11161F]">
         <div className="text-center space-y-2">
-          <p className="text-base font-bold text-[#2962B2] dark:text-[#8FB8FF]">BNIS Intake</p>
+          <p className="text-base font-bold text-[#2962B2] dark:text-[#8FB8FF]">
+            BNIS Intake <span className="font-mono-num text-xs opacity-75">v{appVersion}</span>
+          </p>
           <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC]">Opening offline database...</p>
         </div>
       </div>
@@ -356,7 +405,10 @@ export default function App() {
     );
   }
 
-  // Breadcrumb Trail & Single Primary Header Action
+  const hasPendingUpdate =
+    updateState?.status === 'update-available' || updateState?.status === 'pwa-ready';
+
+  // Breadcrumb Trail
   const breadcrumb = (() => {
     switch (view) {
       case 'DASHBOARD':
@@ -370,7 +422,7 @@ export default function App() {
       case 'DOCUMENT_STUDIO':
         return 'Document Studio (PDF & Excel)';
       case 'BACKUP':
-        return 'Backup, Restore & Security';
+        return 'Settings, Updates & Security';
     }
   })();
 
@@ -385,9 +437,12 @@ export default function App() {
               setView('DASHBOARD');
               setMobileMenuOpen(false);
             }}
-            className="text-base font-bold tracking-tight text-[#2962B2] dark:text-[#8FB8FF] whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-2 text-base font-bold tracking-tight text-[#2962B2] dark:text-[#8FB8FF] whitespace-nowrap cursor-pointer"
           >
-            BNIS Intake
+            <span>BNIS Intake</span>
+            <span className="text-[10px] font-mono-num font-semibold text-[#4B5669] dark:text-[#9AA7BC]">
+              v{appVersion}
+            </span>
           </button>
         )}
         {mobile ? (
@@ -416,7 +471,7 @@ export default function App() {
           [
             { id: 'DASHBOARD', label: 'Centers Dashboard', icon: LayoutDashboard },
             { id: 'DOCUMENT_STUDIO', label: 'Document Studio', icon: FileText },
-            { id: 'BACKUP', label: 'Backup & Security', icon: Database },
+            { id: 'BACKUP', label: 'Settings & Security', icon: Settings },
           ] as { id: WorkspaceView; label: string; icon: React.ComponentType<{ className?: string }> }[]
         ).map((item) => {
           const Icon = item.icon;
@@ -430,14 +485,19 @@ export default function App() {
                 setMobileMenuOpen(false);
               }}
               title={item.label}
-              className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`w-full flex items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 active
                   ? 'bg-[#DCE9FF] text-[#0A2454] dark:bg-[#1A335C] dark:text-[#DCE9FF]'
                   : 'text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] hover:text-[#141923] dark:hover:text-white'
               }`}
             >
-              <Icon className="w-4 h-4 shrink-0" />
-              {(!sidebarCollapsed || mobile) && <span className="truncate">{item.label}</span>}
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Icon className="w-4 h-4 shrink-0" />
+                {(!sidebarCollapsed || mobile) && <span className="truncate">{item.label}</span>}
+              </span>
+              {item.id === 'BACKUP' && hasPendingUpdate && (!sidebarCollapsed || mobile) && (
+                <span className="w-2 h-2 rounded-full bg-[#6B9E2E] shrink-0" title="Update available" />
+              )}
             </button>
           );
         })}
@@ -450,7 +510,7 @@ export default function App() {
             setMobileMenuOpen(false);
           }}
           title="Scan Student QR / Barcode"
-          className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] hover:text-[#141923] dark:hover:text-white whitespace-nowrap cursor-pointer"
+          className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] hover:text-[#141923] dark:hover:text-white whitespace-nowrap cursor-pointer"
         >
           <QrCode className="w-4 h-4 shrink-0 text-[#6B9E2E] dark:text-[#A8D96B]" />
           {(!sidebarCollapsed || mobile) && <span className="truncate">QR Weighing Scanner</span>}
@@ -459,10 +519,10 @@ export default function App() {
         {/* Encoded Centers Quick Switcher */}
         {(!sidebarCollapsed || mobile) && centers.length > 0 && (
           <div className="pt-4 mt-3 border-t border-[#CBD5E4]/70 dark:border-[#2D394D]">
-            <p className="px-3 mb-1.5 text-[11px] font-semibold text-[#4B5669] dark:text-[#9AA7BC]">
+            <p className="px-3 mb-2 text-[11px] font-semibold text-[#4B5669] dark:text-[#9AA7BC]">
               Centers ({centers.length})
             </p>
-            <div className="space-y-0.5">
+            <div className="space-y-1">
               {centers.map((ct) => {
                 const isSelected = activeCenterId === ct.id && (view === 'ROSTER' || view === 'BATCH_WEIGHING' || view === 'BNIS_TRACKER');
                 const cnt = childrenRecords.filter((c) => c.centerId === ct.id).length;
@@ -475,7 +535,7 @@ export default function App() {
                       setView('ROSTER');
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs transition-colors cursor-pointer ${
+                    className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs transition-colors cursor-pointer ${
                       isSelected
                         ? 'bg-[#2962B2] text-white font-semibold'
                         : 'text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735]'
@@ -494,9 +554,36 @@ export default function App() {
         )}
       </nav>
 
-      {/* Bottom Controls: Theme, PIN Lock & Mandatory PWA Install */}
+      {/* Bottom Controls: Check for Updates, PWA Install, Theme & PIN Lock */}
       <div className="p-3 border-t border-[#CBD5E4] dark:border-[#2D394D] space-y-2 shrink-0">
         {(!sidebarCollapsed || mobile) && <PWAInstallButton compact />}
+
+        <button
+          type="button"
+          disabled={checkingUpdate}
+          onClick={() => {
+            setView('BACKUP');
+            setMobileMenuOpen(false);
+            void handleCheckForUpdates();
+          }}
+          title="Check for System Updates"
+          className={`w-full flex items-center justify-center gap-2 rounded-lg border py-2 px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+            hasPendingUpdate
+              ? 'border-[#6B9E2E] bg-[#E1F3C6]/60 dark:bg-[#243812] text-[#1F3806] dark:text-[#E1F3C6]'
+              : 'border-[#CBD5E4] dark:border-[#2D394D] text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735]'
+          }`}
+        >
+          <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${checkingUpdate ? 'animate-spin' : ''}`} />
+          {(!sidebarCollapsed || mobile) && (
+            <span className="truncate">
+              {checkingUpdate
+                ? 'Checking...'
+                : hasPendingUpdate
+                ? 'Update Available!'
+                : 'Check for Updates'}
+            </span>
+          )}
+        </button>
 
         <div className="flex items-center gap-1.5">
           <button
@@ -552,7 +639,7 @@ export default function App() {
 
       {/* Main Content Shell */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Clean Single-Row Top Bar (Breadcrumb Left + 1 Contextual CTA Right) */}
+        {/* Clean Single-Row Top Bar (Breadcrumb + Software Version Awareness + Primary CTA) */}
         <header className="no-print h-14 px-4 sm:px-6 border-b border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -566,9 +653,22 @@ export default function App() {
             <h1 className="text-sm font-semibold text-[#141923] dark:text-[#EDF2FA] truncate">
               {breadcrumb}
             </h1>
+            <button
+              type="button"
+              onClick={() => setView('BACKUP')}
+              title={`BNIS Intake Version ${appVersion} — Click to check for system updates`}
+              className={`hidden sm:inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-mono-num font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                hasPendingUpdate
+                  ? 'border-[#6B9E2E] bg-[#E1F3C6] text-[#1F3806] dark:bg-[#243812] dark:text-[#E1F3C6]'
+                  : 'border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] text-[#4B5669] dark:text-[#9AA7BC] hover:border-[#2962B2] hover:text-[#2962B2]'
+              }`}
+            >
+              <span>v{appVersion}</span>
+              {hasPendingUpdate && <span className="font-sans text-[10px]">· Update</span>}
+            </button>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             {activeCenter && (view === 'ROSTER' || view === 'BATCH_WEIGHING' || view === 'BNIS_TRACKER') ? (
               <button
                 type="button"
@@ -600,7 +700,7 @@ export default function App() {
         </header>
 
         {/* Active View Viewport */}
-        <main className="flex-1 p-4 sm:p-6 max-w-[1600px] w-full mx-auto">
+        <main className="flex-1 p-5 sm:p-6 max-w-[1600px] w-full mx-auto">
           {view === 'DASHBOARD' && (
             <DashboardView
               centers={centers}
@@ -691,8 +791,11 @@ export default function App() {
               selectedCenterId={activeCenterId}
               paperSize={settings.defaultPaperSize}
               customLogoDataUrl={settings.customLogoDataUrl}
+              lguLogoDataUrl={settings.lguLogoDataUrl}
+              bagongPilipinasLogoDataUrl={settings.bagongPilipinasLogoDataUrl}
               onChangeCenter={setActiveCenterId}
               onChangePaperSize={(size) => void handleUpdateSettings({ defaultPaperSize: size })}
+              onOpenSettings={() => setView('BACKUP')}
               onNotify={notify}
             />
           )}
@@ -703,6 +806,10 @@ export default function App() {
               childrenRecords={childrenRecords}
               settings={settings}
               snapshots={snapshots}
+              appVersion={appVersion}
+              updateState={updateState}
+              checkingUpdate={checkingUpdate}
+              onCheckForUpdates={handleCheckForUpdates}
               onExportBackup={handleExportBackup}
               onImportBackup={handleImportBackup}
               onCreateSnapshot={handleCreateSnapshot}
@@ -779,7 +886,7 @@ export default function App() {
               editing: child,
               siblingTemplate: null,
               defaultType: child.beneficiaryType,
-              initialStep: 4, // Open directly to Weighing / WHO Status
+              initialStep: 4,
             });
           }}
           onClose={() => setQrOpen(false)}

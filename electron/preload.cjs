@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('bnisDesktop', {
   isElectron: true,
+  getAppVersion: () => ipcRenderer.invoke('bnis:getAppVersion'),
   getDbPath: () => ipcRenderer.invoke('bnis:getDbPath'),
   getAllCenters: () => ipcRenderer.invoke('bnis:getAllCenters'),
   saveCenter: (center) => ipcRenderer.invoke('bnis:saveCenter', center),
@@ -15,4 +16,6 @@ contextBridge.exposeInMainWorld('bnisDesktop', {
   getSnapshots: () => ipcRenderer.invoke('bnis:getSnapshots'),
   saveSnapshot: (snapshot) => ipcRenderer.invoke('bnis:saveSnapshot', snapshot),
   replaceAllData: (centers, children) => ipcRenderer.invoke('bnis:replaceAllData', centers, children),
+  checkForUpdates: (feedUrl) => ipcRenderer.invoke('bnis:checkForUpdates', feedUrl),
+  downloadAndInstallUpdate: (downloadUrl) => ipcRenderer.invoke('bnis:downloadAndInstallUpdate', downloadUrl),
 });

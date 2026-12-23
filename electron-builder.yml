@@ -8,6 +8,7 @@ files:
   - electron/**/*
   - package.json
 win:
+  signAndEditExecutable: false
   target:
     - target: nsis
       arch:
@@ -15,11 +16,13 @@ win:
     - target: portable
       arch:
         - x64
-  artifactName: BNIS-Intake-DSWD12-CY2026-${version}-${arch}-${target}.${ext}
 nsis:
+  artifactName: BNIS-Intake-DSWD12-CY2026-Setup-${version}.${ext}
   oneClick: false
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: BNIS Intake (DSWD XII)
+portable:
+  artifactName: BNIS-Intake-DSWD12-CY2026-Portable-${version}.${ext}

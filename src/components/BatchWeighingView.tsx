@@ -171,21 +171,21 @@ export const BatchWeighingView: React.FC<BatchWeighingViewProps> = ({
         </div>
       </div>
 
-      {/* Fast Spreadsheet Table */}
+      {/* Fast Spreadsheet Table with Comfortable Column Spacing */}
       <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] overflow-x-auto">
-        <table className="w-full text-left border-collapse min-w-[960px]">
+        <table className="w-full text-left border-collapse min-w-[1140px]">
           <thead>
             <tr className="border-b border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] text-[11px] font-semibold text-[#4B5669] dark:text-[#9AA7BC]">
-              <th className="py-2.5 px-3 w-10">#</th>
-              <th className="py-2.5 px-3">Child Name (Male → Female A–Z)</th>
-              <th className="py-2.5 px-2 w-12">Sex</th>
-              <th className="py-2.5 px-2 w-24">List</th>
-              <th className="py-2.5 px-2 w-36">Weighing Date</th>
-              <th className="py-2.5 px-2 w-28">Height (cm)</th>
-              <th className="py-2.5 px-2 w-28">Weight (kg)</th>
-              <th className="py-2.5 px-2 w-28">WFA</th>
-              <th className="py-2.5 px-2 w-28">HFA</th>
-              <th className="py-2.5 px-3 w-28">WFH</th>
+              <th className="py-3.5 px-4 w-12">#</th>
+              <th className="py-3.5 px-4 min-w-[210px]">Child Name (Male → Female A–Z)</th>
+              <th className="py-3.5 px-3.5 w-14">Sex</th>
+              <th className="py-3.5 px-3.5 w-28">List</th>
+              <th className="py-3.5 px-3.5 w-40">Weighing Date</th>
+              <th className="py-3.5 px-3.5 w-32">Height (cm)</th>
+              <th className="py-3.5 px-3.5 w-32">Weight (kg)</th>
+              <th className="py-3.5 px-3.5 w-32">WFA</th>
+              <th className="py-3.5 px-3.5 w-32">HFA</th>
+              <th className="py-3.5 px-4 w-32">WFH</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#CBD5E4]/60 dark:divide-[#2D394D]/70 text-xs">
@@ -205,51 +205,51 @@ export const BatchWeighingView: React.FC<BatchWeighingViewProps> = ({
                     isDirty ? 'bg-[#DCE9FF]/25 dark:bg-[#1A335C]/30' : 'hover:bg-[#F8FAFD] dark:hover:bg-[#1F2735]/50'
                   }`}
                 >
-                  <td className="py-2 px-3 font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">{idx + 1}</td>
-                  <td className="py-2 px-3">
+                  <td className="py-3 px-4 font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">{idx + 1}</td>
+                  <td className="py-3 px-4">
                     <div className="font-semibold text-[#141923] dark:text-[#EDF2FA]">
                       {formatChildIntakeName(child)}
                     </div>
-                    <div className="text-[11px] font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">
+                    <div className="text-[11px] font-mono-num text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
                       {child.childCode} · {ev.ageDays !== null ? `${ev.ageDays}d` : 'No DOB'}
                     </div>
                   </td>
-                  <td className="py-2 px-2 font-mono-num font-semibold">{child.sex}</td>
-                  <td className="py-2 px-2 text-[#4B5669] dark:text-[#9AA7BC]">
+                  <td className="py-3 px-3.5 font-mono-num font-semibold">{child.sex}</td>
+                  <td className="py-3 px-3.5 text-[#4B5669] dark:text-[#9AA7BC]">
                     {beneficiaryTypeLabel(child.beneficiaryType)}
                   </td>
-                  <td className="py-2 px-2">
+                  <td className="py-3 px-3.5">
                     <input
                       type="date"
                       value={entry.date}
                       onChange={(e) => updateRow(child, { date: e.target.value })}
-                      className="w-full rounded border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#11161F] px-2 py-1 text-xs font-mono-num text-[#141923] dark:text-[#EDF2FA]"
+                      className="w-full rounded-md border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#11161F] px-2.5 py-1.5 text-xs font-mono-num text-[#141923] dark:text-[#EDF2FA]"
                     />
                   </td>
-                  <td className="py-2 px-2">
+                  <td className="py-3 px-3.5">
                     <input
                       type="number"
                       step="0.1"
                       value={entry.heightCm ?? ''}
                       onChange={(e) => updateRow(child, { heightCm: parseNum(e.target.value) })}
                       placeholder="cm"
-                      className="w-full rounded border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#11161F] px-2 py-1 text-xs font-mono-num text-right text-[#141923] dark:text-[#EDF2FA]"
+                      className="w-full rounded-md border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#11161F] px-2.5 py-1.5 text-xs font-mono-num text-right text-[#141923] dark:text-[#EDF2FA]"
                     />
                   </td>
-                  <td className="py-2 px-2">
+                  <td className="py-3 px-3.5">
                     <input
                       type="number"
                       step="0.1"
                       value={entry.weightKg ?? ''}
                       onChange={(e) => updateRow(child, { weightKg: parseNum(e.target.value) })}
                       placeholder="kg"
-                      className="w-full rounded border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#11161F] px-2 py-1 text-xs font-mono-num text-right text-[#141923] dark:text-[#EDF2FA]"
+                      className="w-full rounded-md border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#11161F] px-2.5 py-1.5 text-xs font-mono-num text-right text-[#141923] dark:text-[#EDF2FA]"
                     />
                   </td>
                   {[ev.wfa, ev.hfa, ev.wfh].map((metric, mIdx) => (
-                    <td key={mIdx} className="py-2 px-2">
+                    <td key={mIdx} className="py-3 px-3.5">
                       <span
-                        className={`inline-block rounded px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${whoSeverityClasses(
+                        className={`inline-block rounded px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${whoSeverityClasses(
                           metric.severity
                         )}`}
                         title={`Z-score: ${formatZScore(metric.zScore)}`}

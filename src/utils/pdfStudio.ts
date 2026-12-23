@@ -1,6 +1,10 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import QRCode from 'qrcode';
+import {
+  resolveBagongPilipinasForPdf,
+  resolveLguLogoForPdf,
+} from '../components/BagongPilipinasLogo';
 import { resolveLogoForPdf } from '../components/BatangNutriCareLogo';
 import { BeneficiaryType, Center, ChildRecord, PaperSize } from '../types/bnis';
 import {
@@ -21,6 +25,12 @@ export type PdfDocumentType =
   | 'WHO_SUMMARY'
   | 'AT_RISK_REFERRAL'
   | 'QR_ID_CARDS';
+
+export interface PdfLogoBundle {
+  sfpLogo: { dataUrl: string; aspectRatio: number };
+  lguLogo: { dataUrl: string; aspectRatio: number } | null;
+  bagongPilipinas: { dataUrl: string; aspectRatio: number };
+}
 
 /**
  * Paper dimensions in millimeters (Landscape)
@@ -45,106 +55,170 @@ function createLandscapeDoc(paperSize: PaperSize): jsPDF {
   });
 }
 
+/**
+ * Draws an authentic Philippine Government (DSWD Field Office XII) Official Letterhead:
+ *  - Left:  Batang Nutri-Care / Supplementary Feeding Program logo
+ *  - Center: Republic of the Philippines / DSWD / Field Office XII / SFP / LGU text hierarchy
+ *  - Right: Optional LGU Official Seal (positioned immediately before) + Bagong Pilipinas emblem on far right
+ *  - Followed by an official double-rule divider, document title band, and a non-overlapping bordered Facility Metadata grid.
+ */
 function drawOfficialLetterhead(
   doc: jsPDF,
   center: Center,
-  logo: { dataUrl: string; aspectRatio: number },
+  logos: PdfLogoBundle,
   sheetTitle: string,
   subtitle: string
 ): number {
   const pageWidth = doc.internal.pageSize.getWidth();
-  const marginX = 10;
+  const marginX = 11;
+  const headerTop = 6;
+  const logoMaxH = 18.5;
 
-  // Centered non-cramped official horizontal Batang Nutri-Care logo banner
-  if (logo.dataUrl) {
+  // 1. LEFT ZONE: Official Batang Nutri-Care / DSWD SFP Logo
+  if (logos.sfpLogo.dataUrl) {
     try {
-      const logoH = 20;
-      const logoW = Math.min(logoH * logo.aspectRatio, 96);
-      doc.addImage(logo.dataUrl, 'PNG', (pageWidth - logoW) / 2, 4.5, logoW, logoH, undefined, 'FAST');
+      const sfpH = logoMaxH;
+      const sfpW = Math.min(sfpH * logos.sfpLogo.aspectRatio, 54);
+      doc.addImage(logos.sfpLogo.dataUrl, 'PNG', marginX, headerTop, sfpW, sfpH, undefined, 'FAST');
     } catch {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(13);
-      doc.setTextColor(41, 98, 178);
-      doc.text('BATANG NUTRI-CARE — DSWD REGION XII SUPPLEMENTARY FEEDING PROGRAM', pageWidth / 2, 14, {
-        align: 'center',
-      });
+      // Fallback text handled by center government header
     }
   }
 
-  // Subtle regional line directly beneath the centered official logo
+  // 2. RIGHT ZONE: Optional LGU Logo immediately BEFORE Bagong Pilipinas emblem on far right
+  let rightCursorX = pageWidth - marginX;
+  if (logos.bagongPilipinas.dataUrl) {
+    try {
+      const bpH = logoMaxH + 0.5;
+      const bpW = Math.min(bpH * logos.bagongPilipinas.aspectRatio, 23);
+      rightCursorX -= bpW;
+      doc.addImage(logos.bagongPilipinas.dataUrl, 'PNG', rightCursorX, headerTop - 0.5, bpW, bpH, undefined, 'FAST');
+      rightCursorX -= 4.5; // Clean gap before LGU logo
+    } catch {
+      // Safe fallback
+    }
+  }
+
+  if (logos.lguLogo && logos.lguLogo.dataUrl) {
+    try {
+      const lguH = logoMaxH - 0.5;
+      const lguW = Math.min(lguH * logos.lguLogo.aspectRatio, 24);
+      rightCursorX -= lguW;
+      doc.addImage(logos.lguLogo.dataUrl, 'PNG', rightCursorX, headerTop, lguW, lguH, undefined, 'FAST');
+    } catch {
+      // Safe fallback
+    }
+  }
+
+  // 3. CENTER ZONE: Authentic Philippine Government Letterhead Typography
+  const centerX = pageWidth / 2;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(55, 65, 81);
+  doc.text('Republic of the Philippines', centerX, headerTop + 3.2, { align: 'center' });
+
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
-  doc.setTextColor(75, 86, 105);
-  doc.text('DEPARTMENT OF SOCIAL WELFARE AND DEVELOPMENT · FIELD OFFICE XII (SOCCSKSARGEN)', pageWidth / 2, 26.8, {
+  doc.setFontSize(10.5);
+  doc.setTextColor(10, 36, 84);
+  doc.text('DEPARTMENT OF SOCIAL WELFARE AND DEVELOPMENT', centerX, headerTop + 8.0, { align: 'center' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.4);
+  doc.setTextColor(41, 98, 178);
+  doc.text('Field Office XII — SOCCSKSARGEN', centerX, headerTop + 12.2, { align: 'center' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(35, 45, 60);
+  doc.text(`Supplementary Feeding Program (SFP) · ${center.cycleYear}`, centerX, headerTop + 16.0, {
     align: 'center',
   });
 
-  // Document Sheet Title Banner
-  doc.setFillColor(41, 98, 178);
-  doc.rect(marginX, 29, pageWidth - marginX * 2, 7.2, 'F');
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(7.1);
+  doc.setTextColor(75, 86, 105);
+  doc.text(`Local Government Unit of ${center.cityMunicipality}, ${center.province}`, centerX, headerTop + 19.6, {
+    align: 'center',
+  });
+
+  // 4. Official Government Double-Rule Divider
+  const ruleY = headerTop + 21.8;
+  doc.setDrawColor(10, 36, 84);
+  doc.setLineWidth(0.65);
+  doc.line(marginX, ruleY, pageWidth - marginX, ruleY);
+  doc.setDrawColor(107, 158, 46);
+  doc.setLineWidth(0.28);
+  doc.line(marginX, ruleY + 1.1, pageWidth - marginX, ruleY + 1.1);
+
+  // 5. Document Sheet Title Banner
+  const bannerY = ruleY + 2.6;
+  doc.setFillColor(10, 36, 84);
+  doc.rect(marginX, bannerY, pageWidth - marginX * 2, 7.2, 'F');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
+  doc.setFontSize(8.8);
   doc.setTextColor(255, 255, 255);
-  doc.text(sheetTitle.toUpperCase(), marginX + 3, 33.8);
+  doc.text(sheetTitle.toUpperCase(), marginX + 3.5, bannerY + 4.8);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.text(subtitle, pageWidth - marginX - 3, 33.8, { align: 'right' });
-
-  // Clean 2-row facility metadata block
-  doc.setTextColor(20, 25, 35);
   doc.setFontSize(7.6);
-  const y1 = 40.5;
-  const y2 = 45.0;
+  doc.text(subtitle, pageWidth - marginX - 3.5, bannerY + 4.8, { align: 'right' });
 
-  doc.setFont('helvetica', 'bold');
-  doc.text('Facility:', marginX, y1);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`${center.facilityName} (${center.category})`, marginX + 14, y1);
+  // 6. Structured Non-Overlapping Facility Metadata Grid (2 Rows x 3 Clean Columns)
+  const metaY = bannerY + 8.6;
+  const totalW = pageWidth - marginX * 2;
+  const colWidths = [totalW * 0.37, totalW * 0.37, totalW * 0.26];
+  const rowH = 5.8;
 
-  doc.setFont('helvetica', 'bold');
-  doc.text('City/Municipality & Province:', pageWidth * 0.36, y1);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`${center.cityMunicipality}, ${center.province}`, pageWidth * 0.36 + 42, y1);
+  doc.setFillColor(246, 249, 253);
+  doc.setDrawColor(197, 209, 226);
+  doc.setLineWidth(0.25);
+  doc.rect(marginX, metaY, totalW, rowH * 2, 'FD');
 
-  doc.setFont('helvetica', 'bold');
-  doc.text('Cycle Year:', pageWidth * 0.78, y1);
-  doc.setFont('helvetica', 'normal');
-  doc.text(center.cycleYear, pageWidth * 0.78 + 18, y1);
+  // Internal grid lines
+  doc.line(marginX, metaY + rowH, marginX + totalW, metaY + rowH);
+  doc.line(marginX + colWidths[0], metaY, marginX + colWidths[0], metaY + rowH * 2);
+  doc.line(marginX + colWidths[0] + colWidths[1], metaY, marginX + colWidths[0] + colWidths[1], metaY + rowH * 2);
 
-  doc.setFont('helvetica', 'bold');
-  doc.text('Location:', marginX, y2);
-  doc.setFont('helvetica', 'normal');
-  doc.text(center.locationBarangay, marginX + 16, y2);
+  const drawMetaCell = (colIdx: number, rowIdx: number, label: string, value: string) => {
+    const xStart =
+      marginX + (colIdx === 0 ? 0 : colIdx === 1 ? colWidths[0] : colWidths[0] + colWidths[1]) + 2.5;
+    const maxCellW = colWidths[colIdx] - 5;
+    const baselineY = metaY + rowIdx * rowH + 4.0;
 
-  doc.setFont('helvetica', 'bold');
-  doc.text('CDW / Worker:', pageWidth * 0.36, y2);
-  doc.setFont('helvetica', 'normal');
-  doc.text(center.cdwName, pageWidth * 0.36 + 22, y2);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.1);
+    doc.setTextColor(55, 65, 81);
+    doc.text(label, xStart, baselineY);
+    const labelW = doc.getTextWidth(label) + 1.8;
 
-  doc.setFont('helvetica', 'bold');
-  doc.text('Indicators:', pageWidth * 0.68, y2);
-  doc.setFont('helvetica', 'normal');
-  doc.text(
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(20, 25, 35);
+    const trimmedVal = doc.splitTextToSize(value || '—', Math.max(20, maxCellW - labelW))[0] || '—';
+    doc.text(trimmedVal, xStart + labelW, baselineY);
+  };
+
+  drawMetaCell(0, 0, 'CDC / SNP Facility:', `${center.facilityName} (${center.category})`);
+  drawMetaCell(1, 0, 'City / Municipality & Province:', `${center.cityMunicipality}, ${center.province}`);
+  drawMetaCell(2, 0, 'Cycle Year:', center.cycleYear);
+  drawMetaCell(0, 1, 'Location / Barangay:', center.locationBarangay);
+  drawMetaCell(1, 1, 'CDW / SNP Worker:', center.cdwName);
+  drawMetaCell(
+    2,
+    1,
+    'Indicators:',
     `PPAN: ${center.ppanPriority ? 'Yes' : 'No'} | Garden: ${center.communityGarden ? 'Yes' : 'No'} | WASH: ${
       center.washFacility ? 'Yes' : 'No'
-    }`,
-    pageWidth * 0.68 + 16,
-    y2
+    }`
   );
 
-  // Hairline rule
-  doc.setDrawColor(203, 213, 228);
-  doc.setLineWidth(0.3);
-  doc.line(marginX, 47.5, pageWidth - marginX, 47.5);
-
-  return 50;
+  return metaY + rowH * 2 + 3.5;
 }
 
 function drawSignatories(doc: jsPDF, center: Center, startY: number) {
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const y = Math.min(Math.max(startY + 6, pageHeight - 28), pageHeight - 22);
-  const colW = (pageWidth - 20) / 3;
+  const marginX = 11;
+  const y = Math.min(Math.max(startY + 7, pageHeight - 28), pageHeight - 22);
+  const colW = (pageWidth - marginX * 2) / 3;
 
   const blocks = [
     { role: 'Prepared By (CDW / SNP Worker):', name: center.preparedByName || center.cdwName, date: center.preparedByDate },
@@ -152,22 +226,21 @@ function drawSignatories(doc: jsPDF, center: Center, startY: number) {
     { role: 'Approved By (Local Chief Exec / Head):', name: center.approvedByName || '____________________________', date: center.approvedByDate },
   ];
 
-  doc.setTextColor(20, 25, 35);
   blocks.forEach((b, i) => {
-    const x = 10 + i * colW;
+    const x = marginX + i * colW;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.2);
     doc.setTextColor(75, 86, 105);
     doc.text(b.role, x, y);
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8.4);
     doc.setTextColor(20, 25, 35);
     doc.text(b.name, x, y + 6.5);
 
     doc.setDrawColor(140, 155, 175);
     doc.setLineWidth(0.25);
-    doc.line(x, y + 8, x + colW - 14, y + 8);
+    doc.line(x, y + 8, x + colW - 16, y + 8);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
@@ -187,24 +260,24 @@ function drawPageFooter(doc: jsPDF, center: Center) {
     doc.setFontSize(6.8);
     doc.setTextColor(100, 112, 130);
     doc.text(
-      `BNIS Intake · DSWD Region XII (${center.cityMunicipality}, ${center.province}) · ${center.facilityName}`,
-      10,
+      `BNIS Intake · DSWD Field Office XII (${center.cityMunicipality}, ${center.province}) · ${center.facilityName}`,
+      11,
       pageHeight - 5
     );
-    doc.text(`Page ${p} of ${totalPages}`, pageWidth - 10, pageHeight - 5, { align: 'right' });
+    doc.text(`Page ${p} of ${totalPages}`, pageWidth - 11, pageHeight - 5, { align: 'right' });
   }
 }
 
 /**
  * Generates the official 3-Page-Per-Batch (20 children per batch: #1-#20, #21-#40, ...)
- * DSWD Intake Masterlist PDF for Original, Additional, Replacement, or Drop Out lists.
+ * DSWD Intake Masterlist PDF with generous cell padding & explicit column spacing.
  */
 function buildIntakeListPdf(
   doc: jsPDF,
   center: Center,
   children: ChildRecord[],
   listType: BeneficiaryType,
-  logo: { dataUrl: string; aspectRatio: number }
+  logos: PdfLogoBundle
 ) {
   const sorted = sortBeneficiariesOfficial(children.filter((c) => c.beneficiaryType === listType));
   const titleMap: Record<BeneficiaryType, string> = {
@@ -237,7 +310,7 @@ function buildIntakeListPdf(
     let y = drawOfficialLetterhead(
       doc,
       center,
-      logo,
+      logos,
       `${titleMap[listType]} · PAGE 1 (CHILD & HEALTH)`,
       batchLabel
     );
@@ -262,10 +335,43 @@ function buildIntakeListPdf(
 
     autoTable(doc, {
       startY: y,
-      margin: { left: 10, right: 10 },
+      margin: { left: 11, right: 11, bottom: 14 },
       theme: 'grid',
-      styles: { fontSize: 6.7, cellPadding: 1.4, textColor: [20, 25, 35], lineColor: [203, 213, 228] },
-      headStyles: { fillColor: [220, 233, 255], textColor: [10, 36, 84], fontStyle: 'bold', fontSize: 6.5 },
+      styles: {
+        fontSize: 6.6,
+        cellPadding: { top: 2.0, right: 1.9, bottom: 2.0, left: 1.9 },
+        valign: 'middle',
+        textColor: [20, 25, 35],
+        lineColor: [197, 209, 226],
+        lineWidth: 0.2,
+      },
+      alternateRowStyles: { fillColor: [248, 250, 253] },
+      headStyles: {
+        fillColor: [220, 233, 255],
+        textColor: [10, 36, 84],
+        fontStyle: 'bold',
+        fontSize: 6.4,
+        halign: 'center',
+        valign: 'middle',
+        cellPadding: { top: 2.2, right: 1.8, bottom: 2.2, left: 1.8 },
+      },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 8 },
+        1: { halign: 'left', cellWidth: 'auto' },
+        2: { halign: 'center', cellWidth: 9 },
+        3: { halign: 'center', cellWidth: 24 },
+        4: { halign: 'center', cellWidth: 14 },
+        5: { halign: 'center', cellWidth: 26 },
+        6: { halign: 'left', cellWidth: 18 },
+        7: { halign: 'center', cellWidth: 12 },
+        8: { halign: 'center', cellWidth: 11 },
+        9: { halign: 'left', cellWidth: 22 },
+        10: { halign: 'center', cellWidth: 13 },
+        11: { halign: 'center', cellWidth: 10 },
+        12: { halign: 'left', cellWidth: 18 },
+        13: { halign: 'left', cellWidth: 20 },
+        14: { halign: 'center', cellWidth: 13 },
+      },
       head: [[
         '#',
         'Child Full Name (FIRST, MIDDLE, LAST)',
@@ -291,7 +397,7 @@ function buildIntakeListPdf(
     y = drawOfficialLetterhead(
       doc,
       center,
-      logo,
+      logos,
       `${titleMap[listType]} · PAGE 2 (PARENT / GUARDIAN & PES)`,
       batchLabel
     );
@@ -312,10 +418,31 @@ function buildIntakeListPdf(
 
     autoTable(doc, {
       startY: y,
-      margin: { left: 10, right: 10 },
+      margin: { left: 11, right: 11, bottom: 14 },
       theme: 'grid',
-      styles: { fontSize: 6.9, cellPadding: 1.5, textColor: [20, 25, 35], lineColor: [203, 213, 228] },
-      headStyles: { fillColor: [225, 243, 198], textColor: [31, 56, 6], fontStyle: 'bold', fontSize: 6.7 },
+      styles: {
+        fontSize: 6.9,
+        cellPadding: { top: 2.1, right: 2.2, bottom: 2.1, left: 2.2 },
+        valign: 'middle',
+        textColor: [20, 25, 35],
+        lineColor: [197, 209, 226],
+        lineWidth: 0.2,
+      },
+      alternateRowStyles: { fillColor: [248, 250, 253] },
+      headStyles: {
+        fillColor: [225, 243, 198],
+        textColor: [31, 56, 6],
+        fontStyle: 'bold',
+        fontSize: 6.7,
+        halign: 'center',
+        valign: 'middle',
+      },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 9 },
+        3: { halign: 'center', cellWidth: 10 },
+        8: { halign: 'center', cellWidth: 16 },
+        9: { halign: 'center', cellWidth: 18 },
+      },
       head: [[
         '#',
         'Child Reference Name',
@@ -337,7 +464,7 @@ function buildIntakeListPdf(
     y = drawOfficialLetterhead(
       doc,
       center,
-      logo,
+      logos,
       `${titleMap[listType]} · PAGE 3 (NUTRITIONAL STATUS & SIGNATORIES)`,
       batchLabel
     );
@@ -353,24 +480,55 @@ function buildIntakeListPdf(
         formatDswdDate(c.baseline.date) || '—',
         c.baseline.heightCm ? `${c.baseline.heightCm}` : '—',
         c.baseline.weightKg ? `${c.baseline.weightKg}` : '—',
-        `${b.wfa.shortLabel}/${b.hfa.shortLabel}/${b.wfh.shortLabel}`,
+        `${b.wfa.shortLabel} / ${b.hfa.shortLabel} / ${b.wfh.shortLabel}`,
         formatDswdDate(c.midline90.date) || '—',
         c.midline90.heightCm ? `${c.midline90.heightCm}` : '—',
         c.midline90.weightKg ? `${c.midline90.weightKg}` : '—',
-        `${m.wfa.shortLabel}/${m.hfa.shortLabel}/${m.wfh.shortLabel}`,
+        `${m.wfa.shortLabel} / ${m.hfa.shortLabel} / ${m.wfh.shortLabel}`,
         formatDswdDate(c.endline180.date) || '—',
         c.endline180.heightCm ? `${c.endline180.heightCm}` : '—',
         c.endline180.weightKg ? `${c.endline180.weightKg}` : '—',
-        `${e.wfa.shortLabel}/${e.hfa.shortLabel}/${e.wfh.shortLabel}`,
+        `${e.wfa.shortLabel} / ${e.hfa.shortLabel} / ${e.wfh.shortLabel}`,
       ];
     });
 
     autoTable(doc, {
       startY: y,
-      margin: { left: 10, right: 10, bottom: 32 },
+      margin: { left: 11, right: 11, bottom: 33 },
       theme: 'grid',
-      styles: { fontSize: 6.4, cellPadding: 1.3, textColor: [20, 25, 35], lineColor: [203, 213, 228] },
-      headStyles: { fillColor: [255, 224, 214], textColor: [74, 21, 6], fontStyle: 'bold', fontSize: 6.2 },
+      styles: {
+        fontSize: 6.4,
+        cellPadding: { top: 2.0, right: 1.8, bottom: 2.0, left: 1.8 },
+        valign: 'middle',
+        textColor: [20, 25, 35],
+        lineColor: [197, 209, 226],
+        lineWidth: 0.2,
+      },
+      alternateRowStyles: { fillColor: [248, 250, 253] },
+      headStyles: {
+        fillColor: [255, 224, 214],
+        textColor: [74, 21, 6],
+        fontStyle: 'bold',
+        fontSize: 6.2,
+        halign: 'center',
+        valign: 'middle',
+      },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 8 },
+        2: { halign: 'center', cellWidth: 9 },
+        3: { halign: 'center', cellWidth: 21 },
+        4: { halign: 'right', cellWidth: 12 },
+        5: { halign: 'right', cellWidth: 12 },
+        6: { halign: 'center', cellWidth: 25 },
+        7: { halign: 'center', cellWidth: 21 },
+        8: { halign: 'right', cellWidth: 12 },
+        9: { halign: 'right', cellWidth: 12 },
+        10: { halign: 'center', cellWidth: 25 },
+        11: { halign: 'center', cellWidth: 21 },
+        12: { halign: 'right', cellWidth: 12 },
+        13: { halign: 'right', cellWidth: 12 },
+        14: { halign: 'center', cellWidth: 25 },
+      },
       head: [[
         '#',
         'Child Full Name',
@@ -378,15 +536,15 @@ function buildIntakeListPdf(
         'Base Date',
         'Ht(cm)',
         'Wt(kg)',
-        'Base WFA/HFA/WFH',
+        'Base WFA / HFA / WFH',
         '90d Date',
         'Ht(cm)',
         'Wt(kg)',
-        '90d WFA/HFA/WFH',
+        '90d WFA / HFA / WFH',
         '180d Date',
         'Ht(cm)',
         'Wt(kg)',
-        '180d WFA/HFA/WFH',
+        '180d WFA / HFA / WFH',
       ]],
       body: page3Rows.length > 0 ? page3Rows : [['—', 'No records in this list.', '', '', '', '', '', '', '', '', '', '', '', '', '']],
     });
@@ -400,17 +558,16 @@ function buildWhoSummaryPdf(
   doc: jsPDF,
   center: Center,
   children: ChildRecord[],
-  logo: { dataUrl: string; aspectRatio: number }
+  logos: PdfLogoBundle
 ) {
   const y = drawOfficialLetterhead(
     doc,
     center,
-    logo,
+    logos,
     'WHO NUTRITIONAL STATUS SUMMARY REPORT (WFA · HFA · WFH)',
     `Total Encoded: ${children.length} · Generated ${formatDswdDate(new Date().toISOString().slice(0, 10))}`
   );
 
-  // Table 1: Breakdown by Beneficiary Type & Sex
   const types: BeneficiaryType[] = ['ORIGINAL', 'ADDITIONAL', 'REPLACEMENT', 'DROP_OUT'];
   const listSummaryRows = types.map((t) => {
     const group = children.filter((c) => c.beneficiaryType === t);
@@ -428,15 +585,22 @@ function buildWhoSummaryPdf(
 
   autoTable(doc, {
     startY: y,
-    margin: { left: 10, right: 10 },
+    margin: { left: 11, right: 11 },
     theme: 'grid',
-    styles: { fontSize: 8, cellPadding: 2, textColor: [20, 25, 35] },
-    headStyles: { fillColor: [41, 98, 178], textColor: [255, 255, 255], fontStyle: 'bold' },
+    styles: { fontSize: 8, cellPadding: { top: 2.4, right: 3, bottom: 2.4, left: 3 }, textColor: [20, 25, 35], valign: 'middle' },
+    alternateRowStyles: { fillColor: [248, 250, 253] },
+    headStyles: { fillColor: [41, 98, 178], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
+    columnStyles: {
+      1: { halign: 'center' },
+      2: { halign: 'center' },
+      3: { halign: 'center', fontStyle: 'bold' },
+      4: { halign: 'center' },
+      5: { halign: 'center' },
+    },
     head: [['Beneficiary List', 'Male', 'Female', 'Total', 'At-Risk NS (Latest)', 'BNIS Portal Encoded']],
     body: listSummaryRows,
   });
 
-  // Table 2: WHO Nutritional Status Counts Across Baseline, Midline (90d), Endline (180d)
   const countMetric = (
     stage: 'baseline' | 'midline90' | 'endline180',
     metric: 'wfa' | 'hfa' | 'wfh',
@@ -482,10 +646,23 @@ function buildWhoSummaryPdf(
   const afterTable1 = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 95;
   autoTable(doc, {
     startY: afterTable1 + 6,
-    margin: { left: 10, right: 10, bottom: 32 },
+    margin: { left: 11, right: 11, bottom: 33 },
     theme: 'grid',
-    styles: { fontSize: 7.4, cellPadding: 1.6, textColor: [20, 25, 35] },
-    headStyles: { fillColor: [107, 158, 46], textColor: [255, 255, 255], fontStyle: 'bold' },
+    styles: { fontSize: 7.4, cellPadding: { top: 2.0, right: 2.4, bottom: 2.0, left: 2.4 }, textColor: [20, 25, 35], valign: 'middle' },
+    alternateRowStyles: { fillColor: [248, 250, 253] },
+    headStyles: { fillColor: [107, 158, 46], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
+    columnStyles: {
+      0: { halign: 'center', fontStyle: 'bold', cellWidth: 16 },
+      2: { halign: 'center' },
+      3: { halign: 'center' },
+      4: { halign: 'center', fontStyle: 'bold' },
+      5: { halign: 'center' },
+      6: { halign: 'center' },
+      7: { halign: 'center', fontStyle: 'bold' },
+      8: { halign: 'center' },
+      9: { halign: 'center' },
+      10: { halign: 'center', fontStyle: 'bold' },
+    },
     head: [[
       'Index',
       'WHO Classification',
@@ -510,7 +687,7 @@ function buildAtRiskReferralPdf(
   doc: jsPDF,
   center: Center,
   children: ChildRecord[],
-  logo: { dataUrl: string; aspectRatio: number }
+  logos: PdfLogoBundle
 ) {
   const sorted = sortBeneficiariesOfficial(children);
   const atRiskList = sorted
@@ -520,7 +697,7 @@ function buildAtRiskReferralPdf(
   const y = drawOfficialLetterhead(
     doc,
     center,
-    logo,
+    logos,
     'AT-RISK CHILD HEALTH & NUTRITION REFERRAL SLIP (MODERATE / SEVERE)',
     `Flagged Children: ${atRiskList.length} · For Barangay Health Station / RHU Nutritionist Action`
   );
@@ -557,10 +734,21 @@ function buildAtRiskReferralPdf(
 
   autoTable(doc, {
     startY: y,
-    margin: { left: 10, right: 10, bottom: 32 },
+    margin: { left: 11, right: 11, bottom: 33 },
     theme: 'grid',
-    styles: { fontSize: 7.1, cellPadding: 1.6, textColor: [20, 25, 35] },
-    headStyles: { fillColor: [211, 47, 47], textColor: [255, 255, 255], fontStyle: 'bold' },
+    styles: {
+      fontSize: 7.1,
+      cellPadding: { top: 2.2, right: 2.2, bottom: 2.2, left: 2.2 },
+      textColor: [20, 25, 35],
+      valign: 'middle',
+    },
+    alternateRowStyles: { fillColor: [255, 248, 248] },
+    headStyles: { fillColor: [211, 47, 47], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 9 },
+      2: { halign: 'center', cellWidth: 10 },
+      10: { halign: 'center', cellWidth: 18 },
+    },
     head: [[
       '#',
       'Child Full Name',
@@ -584,16 +772,16 @@ function buildAtRiskReferralPdf(
   drawSignatories(doc, center, finalY);
 }
 
-async function buildQrIdCardsPdf(doc: jsPDF, center: Center, children: ChildRecord[]) {
+async function buildQrIdCardsPdf(doc: jsPDF, center: Center, children: ChildRecord[], logos: PdfLogoBundle) {
   const sorted = sortBeneficiariesOfficial(children);
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const marginX = 10;
+  const marginX = 11;
   const marginY = 10;
   const cols = 3;
   const rowsPerPage = 3;
-  const gapX = 5;
-  const gapY = 5;
+  const gapX = 7;
+  const gapY = 6.5;
   const cardW = (pageWidth - marginX * 2 - gapX * (cols - 1)) / cols;
   const cardH = (pageHeight - marginY * 2 - gapY * (rowsPerPage - 1) - 8) / rowsPerPage;
   const perPage = cols * rowsPerPage;
@@ -617,23 +805,32 @@ async function buildQrIdCardsPdf(doc: jsPDF, center: Center, children: ChildReco
     const child = sorted[i];
 
     // Card frame
-    doc.setDrawColor(41, 98, 178);
+    doc.setDrawColor(10, 36, 84);
     doc.setLineWidth(0.45);
     doc.roundedRect(x, y, cardW, cardH, 3, 3, 'S');
 
     // Header band
-    doc.setFillColor(41, 98, 178);
-    doc.rect(x, y, cardW, 11, 'F');
+    doc.setFillColor(10, 36, 84);
+    doc.rect(x, y, cardW, 11.5, 'F');
     doc.setFillColor(107, 158, 46);
-    doc.rect(x, y + 11, cardW, 1.5, 'F');
+    doc.rect(x, y + 11.5, cardW, 1.4, 'F');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
+    doc.setFontSize(7.2);
     doc.setTextColor(255, 255, 255);
-    doc.text('BATANG NUTRI-CARE · DSWD XII SFP CY 2026', x + 3, y + 5.2);
+    doc.text('DSWD FIELD OFFICE XII · BATANG NUTRI-CARE', x + 3.5, y + 5.0);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.5);
-    doc.text(`${center.facilityName} · ${center.cityMunicipality}`, x + 3, y + 9.2);
+    doc.setFontSize(6.3);
+    doc.text(`${center.facilityName} · ${center.cityMunicipality}`, x + 3.5, y + 9.2);
+
+    // Optional miniature LGU seal on top-right of ID card header
+    if (logos.lguLogo?.dataUrl) {
+      try {
+        doc.addImage(logos.lguLogo.dataUrl, 'PNG', x + cardW - 10.5, y + 1.5, 8.2, 8.2, undefined, 'FAST');
+      } catch {
+        // Ignore if unable to render mini seal
+      }
+    }
 
     // QR Code image
     const qrPayload = `${child.childCode}|${formatChildIntakeName(child)}|${child.dob}`;
@@ -642,36 +839,36 @@ async function buildQrIdCardsPdf(doc: jsPDF, center: Center, children: ChildReco
       width: 180,
       color: { dark: '#141923', light: '#FFFFFF' },
     });
-    const qrSize = Math.min(34, cardH - 18);
-    doc.addImage(qrDataUrl, 'PNG', x + 3.5, y + 15.5, qrSize, qrSize);
+    const qrSize = Math.min(33, cardH - 20);
+    doc.addImage(qrDataUrl, 'PNG', x + 4, y + 15.5, qrSize, qrSize);
 
     // Student details beside QR
-    const infoX = x + qrSize + 6.5;
-    const infoMaxW = cardW - qrSize - 9;
+    const infoX = x + qrSize + 7.5;
+    const infoMaxW = cardW - qrSize - 11;
 
     doc.setFont('courier', 'bold');
-    doc.setFontSize(9);
+    doc.setFontSize(8.8);
     doc.setTextColor(41, 98, 178);
-    doc.text(child.childCode, infoX, y + 20);
+    doc.text(child.childCode, infoX, y + 20.5);
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.2);
+    doc.setFontSize(8);
     doc.setTextColor(20, 25, 35);
     const nameLines = doc.splitTextToSize(formatChildIntakeName(child), infoMaxW) as string[];
-    doc.text(nameLines.slice(0, 2), infoX, y + 26);
+    doc.text(nameLines.slice(0, 2), infoX, y + 26.2);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7);
+    doc.setFontSize(6.9);
     doc.setTextColor(75, 86, 105);
-    doc.text(`Sex: ${child.sex === 'M' ? 'Male' : 'Female'}  |  List: ${beneficiaryTypeLabel(child.beneficiaryType)}`, infoX, y + 36);
-    doc.text(`DOB: ${formatDswdDate(child.dob) || '—'}`, infoX, y + 41);
-    doc.text(`Parent: ${(formatParentIntakeName(child) || '—').slice(0, 28)}`, infoX, y + 46);
+    doc.text(`Sex: ${child.sex === 'M' ? 'Male' : 'Female'}  |  ${beneficiaryTypeLabel(child.beneficiaryType)}`, infoX, y + 36.2);
+    doc.text(`DOB: ${formatDswdDate(child.dob) || '—'}`, infoX, y + 41.0);
+    doc.text(`Parent: ${(formatParentIntakeName(child) || '—').slice(0, 26)}`, infoX, y + 45.8);
 
     // Barcode-style footer strip
     doc.setFont('courier', 'bold');
-    doc.setFontSize(7);
+    doc.setFontSize(6.8);
     doc.setTextColor(20, 25, 35);
-    doc.text(`*${child.childCode}*`, x + 3.5 + qrSize / 2, y + cardH - 2.5, { align: 'center' });
+    doc.text(`*${child.childCode}*`, x + 4 + qrSize / 2, y + cardH - 2.6, { align: 'center' });
   }
 }
 
@@ -680,41 +877,48 @@ export async function generateOfficialPdf(
   center: Center,
   children: ChildRecord[],
   paperSize: PaperSize,
-  customLogoDataUrl: string | null
+  customLogoDataUrl: string | null,
+  lguLogoDataUrl: string | null = null,
+  bagongPilipinasLogoDataUrl: string | null = null
 ): Promise<{ blobUrl: string; filename: string; doc: jsPDF }> {
   const doc = createLandscapeDoc(paperSize);
-  const logo = await resolveLogoForPdf(customLogoDataUrl);
-  const safeFacility = center.facilityName.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+  const [sfpLogo, lguLogo, bagongPilipinas] = await Promise.all([
+    resolveLogoForPdf(customLogoDataUrl),
+    resolveLguLogoForPdf(lguLogoDataUrl),
+    resolveBagongPilipinasForPdf(bagongPilipinasLogoDataUrl),
+  ]);
+  const logos: PdfLogoBundle = { sfpLogo, lguLogo, bagongPilipinas };
 
+  const safeFacility = center.facilityName.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '') || 'Center';
   let filename = `BNIS_${safeFacility}_${center.cycleYear.replace(/\s+/g, '')}.pdf`;
 
   switch (type) {
     case 'ORIGINAL_MASTERLIST':
-      buildIntakeListPdf(doc, center, children, 'ORIGINAL', logo);
+      buildIntakeListPdf(doc, center, children, 'ORIGINAL', logos);
       filename = `BNIS_${safeFacility}_Original_Masterlist.pdf`;
       break;
     case 'ADDITIONAL_LIST':
-      buildIntakeListPdf(doc, center, children, 'ADDITIONAL', logo);
+      buildIntakeListPdf(doc, center, children, 'ADDITIONAL', logos);
       filename = `BNIS_${safeFacility}_Additional_Beneficiaries.pdf`;
       break;
     case 'REPLACEMENT_LIST':
-      buildIntakeListPdf(doc, center, children, 'REPLACEMENT', logo);
+      buildIntakeListPdf(doc, center, children, 'REPLACEMENT', logos);
       filename = `BNIS_${safeFacility}_Replacement_Beneficiaries.pdf`;
       break;
     case 'DROPOUT_LIST':
-      buildIntakeListPdf(doc, center, children, 'DROP_OUT', logo);
+      buildIntakeListPdf(doc, center, children, 'DROP_OUT', logos);
       filename = `BNIS_${safeFacility}_DropOut_Beneficiaries.pdf`;
       break;
     case 'WHO_SUMMARY':
-      buildWhoSummaryPdf(doc, center, children, logo);
+      buildWhoSummaryPdf(doc, center, children, logos);
       filename = `BNIS_${safeFacility}_WHO_Nutritional_Summary.pdf`;
       break;
     case 'AT_RISK_REFERRAL':
-      buildAtRiskReferralPdf(doc, center, children, logo);
+      buildAtRiskReferralPdf(doc, center, children, logos);
       filename = `BNIS_${safeFacility}_AtRisk_Referral_Slip.pdf`;
       break;
     case 'QR_ID_CARDS':
-      await buildQrIdCardsPdf(doc, center, children);
+      await buildQrIdCardsPdf(doc, center, children, logos);
       filename = `BNIS_${safeFacility}_Student_QR_ID_Cards.pdf`;
       break;
   }

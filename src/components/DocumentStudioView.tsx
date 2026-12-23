@@ -5,8 +5,10 @@ import {
   Eye,
   FileSpreadsheet,
   FileText,
+  Landmark,
   Printer,
   QrCode,
+  Settings,
   Table,
   X,
 } from 'lucide-react';
@@ -14,6 +16,8 @@ import { Center, ChildRecord, PaperSize } from '../types/bnis';
 import { exportCenterCsv, exportCenterExcelWorkbook } from '../utils/excelExport';
 import { PdfDocumentType, generateOfficialPdf } from '../utils/pdfStudio';
 import { evaluateChildWho } from '../utils/whoGrowth';
+import { BagongPilipinasLogo } from './BagongPilipinasLogo';
+import { BatangNutriCareLogo } from './BatangNutriCareLogo';
 
 interface DocumentStudioViewProps {
   centers: Center[];
@@ -21,8 +25,11 @@ interface DocumentStudioViewProps {
   selectedCenterId: string | null;
   paperSize: PaperSize;
   customLogoDataUrl: string | null;
+  lguLogoDataUrl: string | null;
+  bagongPilipinasLogoDataUrl: string | null;
   onChangeCenter: (centerId: string) => void;
   onChangePaperSize: (size: PaperSize) => void;
+  onOpenSettings: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -32,8 +39,11 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
   selectedCenterId,
   paperSize,
   customLogoDataUrl,
+  lguLogoDataUrl,
+  bagongPilipinasLogoDataUrl,
   onChangeCenter,
   onChangePaperSize,
+  onOpenSettings,
   onNotify,
 }) => {
   const activeCenter = useMemo(
@@ -56,6 +66,7 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
   }, [centerChildren]);
 
   const [busyDoc, setBusyDoc] = useState<PdfDocumentType | null>(null);
+  const [exportingExcel, setExportingExcel] = useState(false);
   const [preview, setPreview] = useState<{ title: string; blobUrl: string; filename: string } | null>(
     null
   );
@@ -79,7 +90,9 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
         activeCenter,
         centerChildren,
         paperSize,
-        customLogoDataUrl
+        customLogoDataUrl,
+        lguLogoDataUrl,
+        bagongPilipinasLogoDataUrl
       );
       if (mode === 'download') {
         result.doc.save(result.filename);
@@ -94,10 +107,15 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
     }
   };
 
-  const handleExcelExport = () => {
+  const handleExcelExport = async () => {
     if (!activeCenter) return;
-    const filename = exportCenterExcelWorkbook(activeCenter, centerChildren);
-    onNotify(`Exported 5-tab workbook: ${filename}`);
+    setExportingExcel(true);
+    try {
+      const filename = await exportCenterExcelWorkbook(activeCenter, centerChildren);
+      onNotify(`Exported 5-tab workbook: ${filename}`);
+    } finally {
+      setExportingExcel(false);
+    }
   };
 
   const handleCsvExport = () => {
@@ -188,15 +206,15 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Studio Controls Header */}
-      <section className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-5 py-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+      <section className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-6 py-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-bold text-[#141923] dark:text-[#EDF2FA]">
-            Official Document Studio — Print PDFs & Offline Excel
+            Official Document Studio — Government PDFs &amp; Offline Excel
           </h2>
-          <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
-            Centered Batang Nutri-Care letterhead · Auto-paginated at 20 children per sheet · 100% offline generation
+          <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] mt-1">
+            Official Philippine Government letterhead (DSWD FO XII + LGU Seal + Bagong Pilipinas) · 20 children per batch · 100% offline
           </p>
         </div>
 
@@ -206,7 +224,7 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
             value={activeCenter.id}
             onChange={(e) => onChangeCenter(e.target.value)}
             aria-label="Select Center"
-            className="rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA]"
+            className="rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] px-3.5 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA]"
           >
             {centers.map((c) => (
               <option key={c.id} value={c.id}>
@@ -228,7 +246,7 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
                 key={ps.id}
                 type="button"
                 onClick={() => onChangePaperSize(ps.id)}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap transition-colors cursor-pointer ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap transition-colors cursor-pointer ${
                   paperSize === ps.id
                     ? 'bg-[#2962B2] text-white'
                     : 'text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#141923] dark:hover:text-white'
@@ -242,46 +260,110 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3.5 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
-            Print Page (Ctrl+P)
+            Print Page
           </button>
         </div>
       </section>
 
+      {/* Live Official Government PDF Header Preview */}
+      <section className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Landmark className="w-4 h-4 text-[#2962B2] dark:text-[#8FB8FF]" />
+            <h3 className="text-xs font-bold text-[#141923] dark:text-[#EDF2FA] uppercase tracking-wide">
+              Active PDF Government Letterhead Preview
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-1.5 text-xs font-semibold text-[#2962B2] dark:text-[#8FB8FF] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] cursor-pointer"
+          >
+            <Settings className="w-3.5 h-3.5" />
+            {lguLogoDataUrl ? 'Change LGU / Header Logos' : 'Upload LGU Logo in Settings'}
+          </button>
+        </div>
+
+        <div className="rounded-xl border border-[#CBD5E4] bg-white px-6 py-4 text-[#141923]">
+          <div className="grid grid-cols-1 md:grid-cols-[1fr_2fr_1fr] items-center gap-4">
+            <div className="flex justify-center md:justify-start">
+              <BatangNutriCareLogo customLogoDataUrl={customLogoDataUrl} compact />
+            </div>
+
+            <div className="text-center leading-tight space-y-0.5">
+              <p className="text-[11px] text-[#4B5669]">Republic of the Philippines</p>
+              <p className="text-xs sm:text-sm font-extrabold text-[#0A2454]">
+                DEPARTMENT OF SOCIAL WELFARE AND DEVELOPMENT
+              </p>
+              <p className="text-[11px] font-bold text-[#2962B2]">Field Office XII — SOCCSKSARGEN</p>
+              <p className="text-[11px] font-semibold text-[#141923]">
+                Supplementary Feeding Program (SFP) · {activeCenter.cycleYear}
+              </p>
+              <p className="text-[10px] italic text-[#4B5669]">
+                Local Government Unit of {activeCenter.cityMunicipality}, {activeCenter.province}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-center md:justify-end gap-3.5">
+              {lguLogoDataUrl ? (
+                <img
+                  src={lguLogoDataUrl}
+                  alt="LGU Official Seal"
+                  className="h-13 w-13 object-contain"
+                />
+              ) : (
+                <span className="text-[10px] font-medium text-[#64748B] border border-dashed border-[#CBD5E4] rounded-full px-2.5 py-2 text-center">
+                  Optional LGU Logo
+                </span>
+              )}
+              <BagongPilipinasLogo
+                customOverrideDataUrl={bagongPilipinasLogoDataUrl}
+                className="h-14 w-auto"
+              />
+            </div>
+          </div>
+          <div className="mt-3 border-t-2 border-[#0A2454] pt-0.5">
+            <div className="border-t border-[#6B9E2E]" />
+          </div>
+        </div>
+      </section>
+
       {/* Offline Excel & CSV Export Banner */}
-      <section className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-lg bg-[#E1F3C6] dark:bg-[#243812] text-[#1F3806] dark:text-[#A8D96B] flex items-center justify-center shrink-0">
+      <section className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-6 py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div className="flex items-start gap-4">
+          <div className="w-11 h-11 rounded-xl bg-[#E1F3C6] dark:bg-[#243812] text-[#1F3806] dark:text-[#A8D96B] flex items-center justify-center shrink-0">
             <FileSpreadsheet className="w-5 h-5" />
           </div>
           <div>
             <h3 className="text-sm font-bold text-[#141923] dark:text-[#EDF2FA]">
-              Multi-Sheet Excel Workbook (.xlsx) & CSV Export
+              Multi-Sheet Excel Workbook (.xlsx) &amp; CSV Export
             </h3>
-            <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
+            <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] mt-1 leading-relaxed">
               5 structured tabs: <strong className="font-mono-num">Masterlist_CY2026</strong>,{' '}
               <strong className="font-mono-num">WHO_Nutritional_Status</strong>,{' '}
               <strong className="font-mono-num">Additional_List</strong>,{' '}
               <strong className="font-mono-num">Replacement_List</strong>, and{' '}
-              <strong className="font-mono-num">DropOut_List</strong> — comma-formatted names, Child PSN, and Baseline → 90d → 180d columns after PES.
+              <strong className="font-mono-num">DropOut_List</strong> — comma-formatted names, formula-injection protected cells, and Baseline → 90d → 180d columns after PES.
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
-            onClick={handleExcelExport}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#6B9E2E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#5A8726] whitespace-nowrap cursor-pointer"
+            disabled={exportingExcel}
+            onClick={() => void handleExcelExport()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#6B9E2E] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#5A8726] disabled:opacity-60 whitespace-nowrap cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            Save 5-Tab Excel (.xlsx)
+            {exportingExcel ? 'Exporting...' : 'Save 5-Tab Excel (.xlsx)'}
           </button>
           <button
             type="button"
             onClick={handleCsvExport}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3.5 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-4 py-2.5 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             Save CSV
@@ -289,34 +371,34 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
         </div>
       </section>
 
-      {/* 7 Official Printable PDFs Grid */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* 7 Official Printable PDFs Grid (Generous Spacing) */}
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {pdfCards.map((card) => {
           const isBusy = busyDoc === card.id;
           return (
             <div
               key={card.id}
-              className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] p-5 flex flex-col justify-between gap-4"
+              className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] p-6 flex flex-col justify-between gap-5"
             >
-              <div className="flex items-start gap-3">
+              <div className="flex items-start gap-4">
                 <div className={`mt-0.5 shrink-0 ${card.accent}`}>{card.icon}</div>
-                <div className="min-w-0">
+                <div className="min-w-0 space-y-1.5">
                   <h3 className="text-sm font-bold text-[#141923] dark:text-[#EDF2FA]">{card.title}</h3>
-                  <p className="mt-1 text-xs text-[#4B5669] dark:text-[#9AA7BC] leading-relaxed">
+                  <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] leading-relaxed">
                     {card.subtitle}
                   </p>
-                  <p className="mt-2 text-xs font-mono-num font-semibold text-[#141923] dark:text-[#EDF2FA]">
+                  <p className="pt-1 text-xs font-mono-num font-semibold text-[#141923] dark:text-[#EDF2FA]">
                     {card.metric}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#CBD5E4]/60 dark:border-[#2D394D]">
+              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-[#CBD5E4]/60 dark:border-[#2D394D]">
                 <button
                   type="button"
                   disabled={isBusy}
                   onClick={() => void handleGeneratePdf(card.id, card.title, 'preview')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-1.5 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3.5 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] disabled:opacity-50 cursor-pointer"
                 >
                   <Eye className="w-3.5 h-3.5" />
                   {isBusy ? 'Building...' : 'Preview / Print'}
@@ -325,7 +407,7 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
                   type="button"
                   disabled={isBusy}
                   onClick={() => void handleGeneratePdf(card.id, card.title, 'download')}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#215195] disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#215195] disabled:opacity-50 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Save PDF
@@ -349,11 +431,11 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
                   {preview.filename}
                 </p>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 shrink-0">
                 <a
                   href={preview.blobUrl}
                   download={preview.filename}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#215195]"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#215195]"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Download PDF

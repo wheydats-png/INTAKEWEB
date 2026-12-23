@@ -288,7 +288,16 @@ export async function hashLocalPin(pin: string, existingSaltHex?: string): Promi
   return { hash: (h >>> 0).toString(16).padStart(8, '0'), salt: saltHex };
 }
 
+function timingSafeEqualString(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 export async function verifyLocalPin(pin: string, storedHash: string, storedSalt: string): Promise<boolean> {
   const { hash } = await hashLocalPin(pin, storedSalt);
-  return hash === storedHash;
+  return timingSafeEqualString(hash, storedHash);
 }

@@ -136,24 +136,24 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
   const activePrintTarget: BeneficiaryType = activeTab === 'ALL' ? 'ORIGINAL' : activeTab;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Compact Center Header */}
-      <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-5 py-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
+      <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-6 py-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="mt-0.5 p-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] shrink-0 cursor-pointer"
+            className="mt-0.5 p-2 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] shrink-0 cursor-pointer"
             title="Back to Centers Dashboard"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <h2 className="text-base font-bold text-[#141923] dark:text-[#EDF2FA] truncate">
                 {center.facilityName}
               </h2>
-              <span className="text-xs font-semibold text-[#2962B2] dark:text-[#8FB8FF]">
+              <span className="rounded bg-[#DCE9FF] dark:bg-[#1A335C] px-2 py-0.5 text-[11px] font-bold text-[#0A2454] dark:text-[#DCE9FF]">
                 {center.category}
               </span>
               <span className="text-xs font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">
@@ -167,18 +167,18 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                 Edit Header
               </button>
             </div>
-            <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] truncate mt-0.5">
+            <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] truncate mt-1">
               {center.cityMunicipality}, {center.province} · {center.locationBarangay} · CDW: {center.cdwName}
             </p>
           </div>
         </div>
 
         {/* Direct Center Actions */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={() => onNewChild('ORIGINAL')}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#215195] whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#215195] whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             New Child
@@ -186,7 +186,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
           <button
             type="button"
             onClick={() => onNewChild('ADDITIONAL')}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#6B9E2E] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#5A8726] whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#6B9E2E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#5A8726] whitespace-nowrap cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5" />
             + Additional
@@ -194,7 +194,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
           <button
             type="button"
             onClick={() => onQuickPrintList(activePrintTarget)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#1F2735] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#1F2735] px-3.5 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] whitespace-nowrap cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
             Print {beneficiaryTypeLabel(activePrintTarget)}
@@ -202,7 +202,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
           <button
             type="button"
             onClick={onOpenDocumentStudio}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#1F2735] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#1F2735] px-3.5 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] whitespace-nowrap cursor-pointer"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B]" />
             Document Studio
@@ -211,10 +211,10 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
       </div>
 
       {/* Pinned Compact Status Tabs + Tool Strip */}
-      <div className="sticky top-0 z-20 rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-4 py-3 space-y-3 shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+      <div className="sticky top-0 z-20 rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-5 py-4 space-y-3.5 shadow-xs">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {/* 4 Dedicated Lists + All Lists Tab Bar */}
-          <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
             {(
               [
                 { id: 'ORIGINAL', label: 'Original', count: counts.ORIGINAL },
@@ -330,19 +330,19 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
         </div>
       </div>
 
-      {/* High-Density Official Roster Table */}
+      {/* Official Roster Table with Generous Column Spacing */}
       <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] overflow-x-auto">
-        <table className="w-full text-left border-collapse min-w-[1040px]">
+        <table className="w-full text-left border-collapse min-w-[1180px]">
           <thead>
             <tr className="border-b border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] text-[11px] font-semibold text-[#4B5669] dark:text-[#9AA7BC]">
-              <th className="py-2.5 px-3 w-12">#</th>
-              <th className="py-2.5 px-3">Child Full Name (FIRST, MIDDLE, LAST)</th>
-              <th className="py-2.5 px-2 w-12">Sex</th>
-              <th className="py-2.5 px-2 w-36">DOB / Age (Days)</th>
-              <th className="py-2.5 px-2">Parent / 4Ps / PSN</th>
-              <th className="py-2.5 px-2 w-36">Latest Anthropometry</th>
-              <th className="py-2.5 px-2 w-48">WHO NS (WFA · HFA · WFH)</th>
-              <th className="py-2.5 px-3 text-right w-44">Actions</th>
+              <th className="py-3.5 px-4 w-14">#</th>
+              <th className="py-3.5 px-4 min-w-[230px]">Child Full Name (FIRST, MIDDLE, LAST)</th>
+              <th className="py-3.5 px-4 w-16">Sex</th>
+              <th className="py-3.5 px-4 w-40">DOB / Age (Days)</th>
+              <th className="py-3.5 px-4 min-w-[200px]">Parent / 4Ps / PSN</th>
+              <th className="py-3.5 px-4 w-44">Latest Anthropometry</th>
+              <th className="py-3.5 px-4 w-56">WHO NS (WFA · HFA · WFH)</th>
+              <th className="py-3.5 px-4 text-right w-48">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#CBD5E4]/60 dark:divide-[#2D394D]/70 text-xs">
@@ -368,12 +368,12 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                   key={child.id}
                   className="hover:bg-[#F8FAFD] dark:hover:bg-[#1F2735]/60 transition-colors"
                 >
-                  <td className="py-2.5 px-3 font-mono-num text-[#4B5669] dark:text-[#9AA7BC] font-medium">
+                  <td className="py-3.5 px-4 font-mono-num text-[#4B5669] dark:text-[#9AA7BC] font-medium">
                     {seq}
                   </td>
 
-                  <td className="py-2.5 px-3">
-                    <div className="flex items-center gap-1.5">
+                  <td className="py-3.5 px-4">
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => onEditChild(child, 1)}
@@ -388,7 +388,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                         />
                       )}
                     </div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#4B5669] dark:text-[#9AA7BC] font-mono-num">
+                    <div className="mt-1 flex items-center gap-2 text-[11px] text-[#4B5669] dark:text-[#9AA7BC] font-mono-num">
                       <span>{child.childCode}</span>
                       {activeTab === 'ALL' && (
                         <>
@@ -405,33 +405,33 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                     </div>
                   </td>
 
-                  <td className="py-2.5 px-2 font-mono-num font-bold text-[#141923] dark:text-[#EDF2FA]">
+                  <td className="py-3.5 px-4 font-mono-num font-bold text-[#141923] dark:text-[#EDF2FA]">
                     {child.sex}
                   </td>
 
-                  <td className="py-2.5 px-2 font-mono-num">
+                  <td className="py-3.5 px-4 font-mono-num">
                     <div className="text-[#141923] dark:text-[#EDF2FA]">{formatDswdDate(child.dob) || '—'}</div>
-                    <div className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC]">
+                    <div className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
                       {ageDays !== null ? `${ageDays} days` : 'No DOB'}
                     </div>
                   </td>
 
-                  <td className="py-2.5 px-2">
-                    <div className="text-[#141923] dark:text-[#EDF2FA] truncate max-w-[200px]">
+                  <td className="py-3.5 px-4">
+                    <div className="text-[#141923] dark:text-[#EDF2FA] truncate max-w-[220px]">
                       {formatParentIntakeName(child) || '—'}
                     </div>
-                    <div className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC] font-mono-num truncate max-w-[200px]">
+                    <div className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC] font-mono-num truncate max-w-[220px] mt-0.5">
                       {child.pantawidHouseholdNo ? `4Ps: ${child.pantawidHouseholdNo}` : child.sourceOfIncome || 'No 4Ps'}
                     </div>
                   </td>
 
-                  <td className="py-2.5 px-2 font-mono-num">
+                  <td className="py-3.5 px-4 font-mono-num">
                     {latestEntry.weightKg || latestEntry.heightCm ? (
                       <>
                         <div className="font-semibold text-[#141923] dark:text-[#EDF2FA]">
                           {latestEntry.weightKg ?? '—'} kg · {latestEntry.heightCm ?? '—'} cm
                         </div>
-                        <div className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC]">
+                        <div className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
                           Stage: {stageTag}
                         </div>
                       </>
@@ -446,8 +446,8 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                     )}
                   </td>
 
-                  <td className="py-2.5 px-2">
-                    <div className="flex flex-wrap items-center gap-1">
+                  <td className="py-3.5 px-4">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {[
                         { k: 'WFA', r: who.latestEvaluation.wfa },
                         { k: 'HFA', r: who.latestEvaluation.hfa },
@@ -455,7 +455,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                       ].map((m) => (
                         <span
                           key={m.k}
-                          className={`rounded px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap ${whoSeverityClasses(
+                          className={`rounded px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${whoSeverityClasses(
                             m.r.severity
                           )}`}
                           title={`${m.k}: ${m.r.label}`}
@@ -466,8 +466,8 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                     </div>
                   </td>
 
-                  <td className="py-2.5 px-3 text-right">
-                    <div className="inline-flex items-center gap-1 relative">
+                  <td className="py-3.5 px-4 text-right">
+                    <div className="inline-flex items-center gap-1.5 relative">
                       <button
                         type="button"
                         onClick={() => onEditChild(child, 4)}

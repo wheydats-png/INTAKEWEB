@@ -155,9 +155,9 @@ export const BnisTrackerView: React.FC<BnisTrackerViewProps> = ({
             .join(' | ');
 
           return (
-            <div key={child.id} className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="space-y-2 flex-1 min-w-0">
-                <div className="flex items-center gap-2 text-xs text-[#4B5669] dark:text-[#9AA7BC]">
+            <div key={child.id} className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-2.5 flex-1 min-w-0">
+                <div className="flex items-center gap-2.5 text-xs text-[#4B5669] dark:text-[#9AA7BC]">
                   <span className="font-mono-num font-semibold">#{idx + 1}</span>
                   <span>·</span>
                   <span className="font-mono-num">{child.childCode}</span>
@@ -167,7 +167,7 @@ export const BnisTrackerView: React.FC<BnisTrackerViewProps> = ({
                   <span>{beneficiaryTypeLabel(child.beneficiaryType)}</span>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-2">
                   {renderCopyChip(`${child.id}-name`, 'Full Name', fullName)}
                   {renderCopyChip(`${child.id}-dob`, 'DOB', dobFmt)}
                   {renderCopyChip(`${child.id}-psn`, 'Child PSN', child.childPsn)}

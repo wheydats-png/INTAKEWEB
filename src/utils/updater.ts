@@ -1,0 +1,187 @@
+import { SystemUpdateCheckResult } from '../types/bnis';
+import { validateSafeHttpsUpdateUrl } from './security';
+
+export const APP_VERSION = '1.1.0';
+
+/**
+ * Compares two SemVer strings (e.g., "1.1.0" vs "1.2.0").
+ * Returns > 0 if b > a, 0 if equal, < 0 if b < a.
+ */
+export function compareSemver(current: string, candidate: string): number {
+  const parse = (v: string) =>
+    v
+      .replace(/^v/i, '')
+      .split('.')
+      .map((part) => parseInt(part.replace(/\D.*$/, ''), 10) || 0);
+  const a = parse(current);
+  const b = parse(candidate);
+  const len = Math.max(a.length, b.length, 3);
+  for (let i = 0; i < len; i++) {
+    const diff = (b[i] || 0) - (a[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/**
+ * Unified "Check for System Updates" engine supporting:
+ * 1) Windows Desktop (.exe) via secure Electron IPC (checks configured GitHub Releases / DSWD manifest URL)
+ * 2) Installable Offline PWA via Service Worker update check + optional manifest check
+ * Guarantees zero data loss (%APPDATA%\BNISIntake\ and IndexedDB are never wiped).
+ */
+export async function checkForSystemUpdates(updateFeedUrl: string): Promise<SystemUpdateCheckResult> {
+  const checkedAt = new Date().toISOString();
+  const isDesktop = typeof window !== 'undefined' && Boolean(window.bnisDesktop?.isElectron);
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return {
+      status: 'offline',
+      currentVersion: APP_VERSION,
+      message: 'No internet connection detected. Connect briefly to check for new versions — your offline work continues uninterrupted.',
+      checkedAt,
+    };
+  }
+
+  // Validate configured update URL if provided
+  const urlCheck = validateSafeHttpsUpdateUrl(updateFeedUrl);
+  if (!urlCheck.valid) {
+    return {
+      status: 'error',
+      currentVersion: APP_VERSION,
+      message: urlCheck.error || 'Invalid Update URL.',
+      checkedAt,
+    };
+  }
+  const cleanUrl = urlCheck.normalized || '';
+
+  // 1. Electron Windows Desktop Mode
+  if (isDesktop && window.bnisDesktop?.checkForUpdates) {
+    try {
+      const desktopRes = await window.bnisDesktop.checkForUpdates(cleanUrl);
+      return {
+        ...desktopRes,
+        checkedAt,
+      };
+    } catch {
+      return {
+        status: 'error',
+        currentVersion: APP_VERSION,
+        message: 'Could not reach the update server. Check your internet connection or Update Feed URL.',
+        checkedAt,
+      };
+    }
+  }
+
+  // 2. Web / Offline PWA Mode — check Service Worker update first
+  let swUpdateReady = false;
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) {
+        await reg.update();
+        if (reg.waiting || reg.installing) {
+          swUpdateReady = true;
+        }
+      }
+    } catch {
+      // Service worker might not be active in dev preview
+    }
+  }
+
+  if (swUpdateReady) {
+    return {
+      status: 'pwa-ready',
+      currentVersion: APP_VERSION,
+      latestVersion: 'New Web/PWA Build',
+      message: 'A newer version of BNIS Intake is downloaded and ready. Click "Apply Update Now" to reload safely without losing any encoded records.',
+      checkedAt,
+    };
+  }
+
+  // 3. Optional HTTPS release manifest / GitHub Releases API check
+  if (cleanUrl) {
+    try {
+      const resp = await fetch(cleanUrl, {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      });
+      if (!resp.ok) {
+        return {
+          status: 'error',
+          currentVersion: APP_VERSION,
+          message: `Update server returned HTTP ${resp.status}. Verify your Release Feed URL.`,
+          checkedAt,
+        };
+      }
+      const data = (await resp.json()) as Record<string, unknown>;
+      const rawTag = String(data.version || data.tag_name || '').trim();
+      const latestVersion = rawTag.replace(/^v/i, '');
+      const notes = String(data.releaseNotes || data.body || '').slice(0, 600);
+      const publishedAt = typeof data.published_at === 'string' ? data.published_at : typeof data.publishedAt === 'string' ? data.publishedAt : undefined;
+
+      // Resolve Windows Setup .exe download URL from GitHub Releases assets or direct manifest field
+      let downloadUrl: string | undefined;
+      if (typeof data.downloadUrl === 'string' && validateSafeHttpsUpdateUrl(data.downloadUrl).valid) {
+        downloadUrl = data.downloadUrl;
+      } else if (Array.isArray(data.assets)) {
+        const exeAsset = (data.assets as Record<string, unknown>[]).find(
+          (a) => typeof a.name === 'string' && /setup.*\.exe$/i.test(a.name) && typeof a.browser_download_url === 'string'
+        ) || (data.assets as Record<string, unknown>[]).find(
+          (a) => typeof a.name === 'string' && /\.exe$/i.test(a.name) && typeof a.browser_download_url === 'string'
+        );
+        if (exeAsset && typeof exeAsset.browser_download_url === 'string') {
+          downloadUrl = exeAsset.browser_download_url;
+        }
+      }
+
+      if (latestVersion && compareSemver(APP_VERSION, latestVersion) > 0) {
+        return {
+          status: 'update-available',
+          currentVersion: APP_VERSION,
+          latestVersion,
+          releaseNotes: notes || 'New features, form template improvements, and security updates.',
+          downloadUrl,
+          publishedAt,
+          message: `Version ${latestVersion} is available (you are on v${APP_VERSION}).`,
+          checkedAt,
+        };
+      }
+
+      return {
+        status: 'up-to-date',
+        currentVersion: APP_VERSION,
+        latestVersion: latestVersion || APP_VERSION,
+        message: `BNIS Intake v${APP_VERSION} is up to date.`,
+        checkedAt,
+      };
+    } catch {
+      return {
+        status: 'error',
+        currentVersion: APP_VERSION,
+        message: 'Unable to reach the configured Release Feed URL. Check your network connection.',
+        checkedAt,
+      };
+    }
+  }
+
+  return {
+    status: 'up-to-date',
+    currentVersion: APP_VERSION,
+    latestVersion: APP_VERSION,
+    message: `BNIS Intake v${APP_VERSION} is running the latest installed build. Add your DSWD XII / GitHub Releases URL in Settings to enable automatic Windows (.exe) update notifications.`,
+    checkedAt,
+  };
+}
+
+/**
+ * Applies a pending PWA Service Worker update cleanly without touching IndexedDB.
+ */
+export async function applyPwaUpdateNow(): Promise<void> {
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (reg?.waiting) {
+      reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+    }
+  }
+  window.location.reload();
+}

@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import writeXlsxFile, { type Row, type Sheet, type FileContent } from 'write-excel-file/browser';
 import { BeneficiaryType, Center, ChildRecord } from '../types/bnis';
 import {
   beneficiaryTypeLabel,
@@ -8,20 +8,22 @@ import {
   formatParentIntakeName,
   sortBeneficiariesOfficial,
 } from './formatters';
+import { sanitizeSpreadsheetCell } from './security';
 import { evaluateChildWho, evaluateStage, formatZScore } from './whoGrowth';
 
 /**
  * Builds canonical masterlist row objects with comma-formatted names, Child PSN,
  * Health & PES columns, followed by Baseline -> Midline (90d) -> Endline (180d) columns placed AFTER PES.
+ * Every cell is sanitized against spreadsheet formula injection (=, +, -, @, tab, CR).
  */
-function buildMasterlistRows(center: Center, records: ChildRecord[]) {
+function buildMasterlistRows(center: Center, records: ChildRecord[]): Record<string, string | number>[] {
   const sorted = sortBeneficiariesOfficial(records);
   return sorted.map((c, idx) => {
     const b = evaluateStage(c.sex, c.dob, c.baseline);
     const m = evaluateStage(c.sex, c.dob, c.midline90, c.baseline);
     const e = evaluateStage(c.sex, c.dob, c.endline180, c.baseline);
 
-    return {
+    const raw: Record<string, unknown> = {
       'Seq #': idx + 1,
       'Child Code': c.childCode,
       'Cycle Year': center.cycleYear,
@@ -55,7 +57,6 @@ function buildMasterlistRows(center: Center, records: ChildRecord[]) {
       'Parent with Disability': c.parentWithDisability ? 'Yes' : 'No',
       'Previously Attended PES': c.attendedPes ? 'Yes' : 'No',
       'PES Modules Completed (1-13)': c.pesModules.join(', '),
-      // Nutritional Status placed strictly AFTER PES: Baseline -> Midline 90d -> Endline 180d
       'Baseline Date': formatDswdDate(c.baseline.date),
       'Baseline Height (cm)': c.baseline.heightCm ?? '',
       'Baseline Weight (kg)': c.baseline.weightKg ?? '',
@@ -76,14 +77,20 @@ function buildMasterlistRows(center: Center, records: ChildRecord[]) {
       'Endline (180d) WFH': e.wfh.label,
       'BNIS Portal Encoded': c.bnisEncoded ? 'Yes' : 'No',
     };
+
+    const sanitized: Record<string, string | number> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      sanitized[k] = sanitizeSpreadsheetCell(v);
+    }
+    return sanitized;
   });
 }
 
-function buildWhoStatusRows(records: ChildRecord[]) {
+function buildWhoStatusRows(records: ChildRecord[]): Record<string, string | number>[] {
   const sorted = sortBeneficiariesOfficial(records);
   return sorted.map((c, idx) => {
     const who = evaluateChildWho(c);
-    return {
+    const raw: Record<string, unknown> = {
       'Seq #': idx + 1,
       'Child Code': c.childCode,
       'Beneficiary List': beneficiaryTypeLabel(c.beneficiaryType),
@@ -108,71 +115,122 @@ function buildWhoStatusRows(records: ChildRecord[]) {
       '180d Height Gain (cm)': who.endline180.heightGainCm ?? '',
       'At-Risk Status (Latest)': who.isAtRisk ? 'AT-RISK' : 'Normal / Elevated',
     };
+
+    const sanitized: Record<string, string | number> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      sanitized[k] = sanitizeSpreadsheetCell(v);
+    }
+    return sanitized;
   });
 }
 
-function autoFitSheet(rows: Record<string, unknown>[]): XLSX.WorkSheet {
-  const ws = XLSX.utils.json_to_sheet(rows.length > 0 ? rows : [{ Notice: 'No records in this list.' }]);
-  if (rows.length > 0) {
-    const keys = Object.keys(rows[0]);
-    ws['!cols'] = keys.map((k) => {
-      const maxLen = Math.max(
-        k.length,
-        ...rows.slice(0, 60).map((r) => String(r[k] ?? '').length)
-      );
-      return { wch: Math.min(Math.max(maxLen + 2, 10), 38) };
-    });
+function buildStyledSheet(sheetName: string, rows: Record<string, string | number>[]): Sheet<FileContent> {
+  if (rows.length === 0) {
+    return {
+      sheet: sheetName,
+      orientation: 'landscape',
+      columns: [{ width: 42 }],
+      data: [
+        [
+          {
+            value: 'Notice',
+            fontWeight: 'bold',
+            textColor: '#FFFFFF',
+            backgroundColor: '#0A2454',
+          },
+        ],
+        [{ value: 'No beneficiary records in this list.' }],
+      ],
+    };
   }
-  return ws;
+
+  const keys = Object.keys(rows[0]);
+  const headerRow: Row = keys.map((k) => ({
+    value: k,
+    fontWeight: 'bold' as const,
+    textColor: '#FFFFFF',
+    backgroundColor: '#0A2454',
+    alignVertical: 'center' as const,
+  }));
+
+  const bodyRows: Row[] = rows.map((row) =>
+    keys.map((k) => {
+      const val = row[k];
+      if (typeof val === 'number') {
+        return { type: Number, value: val };
+      }
+      return { type: String, value: String(val ?? '') };
+    })
+  );
+
+  const columns = keys.map((k) => {
+    const maxLen = Math.max(
+      k.length,
+      ...rows.slice(0, 80).map((r) => String(r[k] ?? '').length)
+    );
+    return { width: Math.min(Math.max(maxLen + 4, 12), 40) };
+  });
+
+  return {
+    sheet: sheetName,
+    orientation: 'landscape',
+    columns,
+    data: [headerRow, ...bodyRows],
+  };
 }
 
 /**
- * Generates and downloads the 5-tab official offline Excel (.xlsx) workbook:
+ * Generates and downloads the 5-tab official offline Excel (.xlsx) workbook using
+ * write-excel-file (zero SheetJS advisories) with formula-injection protection:
  * 1. Masterlist_CY2026
  * 2. WHO_Nutritional_Status
  * 3. Additional_List
  * 4. Replacement_List
  * 5. DropOut_List
  */
-export function exportCenterExcelWorkbook(center: Center, children: ChildRecord[]): string {
-  const wb = XLSX.utils.book_new();
-
+export async function exportCenterExcelWorkbook(center: Center, children: ChildRecord[]): Promise<string> {
   const filterBy = (t: BeneficiaryType) => children.filter((c) => c.beneficiaryType === t);
 
-  XLSX.utils.book_append_sheet(wb, autoFitSheet(buildMasterlistRows(center, children)), 'Masterlist_CY2026');
-  XLSX.utils.book_append_sheet(wb, autoFitSheet(buildWhoStatusRows(children)), 'WHO_Nutritional_Status');
-  XLSX.utils.book_append_sheet(
-    wb,
-    autoFitSheet(buildMasterlistRows(center, filterBy('ADDITIONAL'))),
-    'Additional_List'
-  );
-  XLSX.utils.book_append_sheet(
-    wb,
-    autoFitSheet(buildMasterlistRows(center, filterBy('REPLACEMENT'))),
-    'Replacement_List'
-  );
-  XLSX.utils.book_append_sheet(
-    wb,
-    autoFitSheet(buildMasterlistRows(center, filterBy('DROP_OUT'))),
-    'DropOut_List'
-  );
+  const sheets: Sheet<FileContent>[] = [
+    buildStyledSheet('Masterlist_CY2026', buildMasterlistRows(center, children)),
+    buildStyledSheet('WHO_Nutritional_Status', buildWhoStatusRows(children)),
+    buildStyledSheet('Additional_List', buildMasterlistRows(center, filterBy('ADDITIONAL'))),
+    buildStyledSheet('Replacement_List', buildMasterlistRows(center, filterBy('REPLACEMENT'))),
+    buildStyledSheet('DropOut_List', buildMasterlistRows(center, filterBy('DROP_OUT'))),
+  ];
 
-  const safeFacility = center.facilityName.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+  const safeFacility = center.facilityName.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '') || 'Center';
   const filename = `BNIS_${safeFacility}_${center.cycleYear.replace(/\s+/g, '')}.xlsx`;
-  XLSX.writeFile(wb, filename);
+  await writeXlsxFile(sheets, { fontFamily: 'Calibri', fontSize: 10 }).toFile(filename);
   return filename;
 }
 
+function escapeCsvCell(val: string | number): string {
+  const s = String(val ?? '');
+  if (/[",\r\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
 /**
- * Exports Masterlist CSV with UTF-8 BOM for offline spreadsheet import.
+ * Exports Masterlist CSV with UTF-8 BOM and formula-injection sanitization.
  */
 export function exportCenterCsv(center: Center, children: ChildRecord[]): string {
   const rows = buildMasterlistRows(center, children);
-  const ws = XLSX.utils.json_to_sheet(rows.length > 0 ? rows : [{ Notice: 'No records encoded.' }]);
-  const csv = XLSX.utils.sheet_to_csv(ws);
+  let csv = '';
+  if (rows.length === 0) {
+    csv = 'Notice\r\n"No records encoded."';
+  } else {
+    const keys = Object.keys(rows[0]);
+    const headerLine = keys.map(escapeCsvCell).join(',');
+    const dataLines = rows.map((r) => keys.map((k) => escapeCsvCell(r[k])).join(','));
+    csv = [headerLine, ...dataLines].join('\r\n');
+  }
+
   const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
-  const safeFacility = center.facilityName.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+  const safeFacility = center.facilityName.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '') || 'Center';
   const filename = `BNIS_${safeFacility}_Masterlist_CY2026.csv`;
 
   const a = document.createElement('a');

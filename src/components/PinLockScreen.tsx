@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Delete, Lock } from 'lucide-react';
+import { Delete, Lock, ShieldAlert } from 'lucide-react';
 import { verifyLocalPin } from '../utils/formatters';
 import { BatangNutriCareLogo } from './BatangNutriCareLogo';
 
@@ -10,6 +10,11 @@ interface PinLockScreenProps {
   onUnlock: () => void;
 }
 
+const MAX_ATTEMPTS = 5;
+const LOCKOUT_SECONDS = 30;
+const LOCKOUT_KEY = 'bnis_pin_lock_until';
+const ATTEMPTS_KEY = 'bnis_pin_fail_count';
+
 export const PinLockScreen: React.FC<PinLockScreenProps> = ({
   pinHash,
   pinSalt,
@@ -19,22 +24,74 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
   const [digits, setDigits] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [failedCount, setFailedCount] = useState<number>(() => {
+    try {
+      return Number(sessionStorage.getItem(ATTEMPTS_KEY) || '0') || 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [lockUntil, setLockUntil] = useState<number>(() => {
+    try {
+      return Number(sessionStorage.getItem(LOCKOUT_KEY) || '0') || 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const remainingSeconds = Math.max(0, Math.ceil((lockUntil - nowMs) / 1000));
+  const isLockedOut = remainingSeconds > 0;
+
+  useEffect(() => {
+    if (!isLockedOut) return;
+    const interval = setInterval(() => setNowMs(Date.now()), 500);
+    return () => clearInterval(interval);
+  }, [isLockedOut]);
 
   const tryVerify = async (candidate: string) => {
+    if (isLockedOut) return;
     setChecking(true);
     setError(null);
     const ok = await verifyLocalPin(candidate, pinHash, pinSalt);
     setChecking(false);
     if (ok) {
+      try {
+        sessionStorage.removeItem(ATTEMPTS_KEY);
+        sessionStorage.removeItem(LOCKOUT_KEY);
+      } catch {
+        // Ignore storage errors
+      }
       onUnlock();
     } else {
-      setError('Incorrect 4-digit PIN. Please try again.');
+      const nextFails = failedCount + 1;
+      setFailedCount(nextFails);
       setDigits('');
+      if (nextFails >= MAX_ATTEMPTS) {
+        const until = Date.now() + LOCKOUT_SECONDS * 1000;
+        setLockUntil(until);
+        setNowMs(Date.now());
+        setFailedCount(0);
+        try {
+          sessionStorage.setItem(LOCKOUT_KEY, String(until));
+          sessionStorage.setItem(ATTEMPTS_KEY, '0');
+        } catch {
+          // Ignore storage errors
+        }
+        setError(`Too many incorrect attempts. Keypad locked for ${LOCKOUT_SECONDS} seconds.`);
+      } else {
+        try {
+          sessionStorage.setItem(ATTEMPTS_KEY, String(nextFails));
+        } catch {
+          // Ignore storage errors
+        }
+        setError(`Incorrect 4-digit PIN (${MAX_ATTEMPTS - nextFails} attempt${MAX_ATTEMPTS - nextFails === 1 ? '' : 's'} left before cooldown).`);
+      }
     }
   };
 
   const pushDigit = (d: string) => {
-    if (checking || digits.length >= 4) return;
+    if (checking || isLockedOut || digits.length >= 4) return;
     const next = digits + d;
     setDigits(next);
     setError(null);
@@ -44,12 +101,13 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
   };
 
   const popDigit = () => {
-    if (checking) return;
+    if (checking || isLockedOut) return;
     setDigits((prev) => prev.slice(0, -1));
   };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isLockedOut) return;
       if (/^[0-9]$/.test(e.key)) {
         pushDigit(e.key);
       } else if (e.key === 'Backspace') {
@@ -62,7 +120,7 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#F2F5FA] dark:bg-[#11161F] p-6">
-      <div className="w-full max-w-sm rounded-2xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] p-7 shadow-lg text-center">
+      <div className="w-full max-w-sm rounded-2xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] p-8 shadow-lg text-center">
         <div className="flex justify-center">
           <BatangNutriCareLogo customLogoDataUrl={customLogoDataUrl} compact />
         </div>
@@ -91,8 +149,15 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
           ))}
         </div>
 
-        {error && (
-          <p className="mt-3 text-xs font-medium text-[#D32F2F] dark:text-[#FF9494]">{error}</p>
+        {isLockedOut ? (
+          <div className="mt-4 rounded-lg bg-[#FFE0DF] dark:bg-[#441618] px-3.5 py-2.5 text-xs font-semibold text-[#B71C1C] dark:text-[#FF9494] flex items-center justify-center gap-2">
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            <span>Keypad locked · Retry in {remainingSeconds}s</span>
+          </div>
+        ) : (
+          error && (
+            <p className="mt-3 text-xs font-medium text-[#D32F2F] dark:text-[#FF9494]">{error}</p>
+          )
         )}
 
         {/* Keypad */}
@@ -101,30 +166,34 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
             <button
               key={n}
               type="button"
+              disabled={isLockedOut}
               onClick={() => pushDigit(n)}
-              className="h-12 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] text-base font-mono-num font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#DCE9FF]/50 dark:hover:bg-[#1A335C] transition-colors cursor-pointer"
+              className="h-12 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] text-base font-mono-num font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#DCE9FF]/50 dark:hover:bg-[#1A335C] disabled:opacity-40 transition-colors cursor-pointer"
             >
               {n}
             </button>
           ))}
           <button
             type="button"
+            disabled={isLockedOut}
             onClick={() => setDigits('')}
-            className="h-12 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] text-xs font-semibold text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] cursor-pointer"
+            className="h-12 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] text-xs font-semibold text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] disabled:opacity-40 cursor-pointer"
           >
             Clear
           </button>
           <button
             type="button"
+            disabled={isLockedOut}
             onClick={() => pushDigit('0')}
-            className="h-12 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] text-base font-mono-num font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#DCE9FF]/50 dark:hover:bg-[#1A335C] transition-colors cursor-pointer"
+            className="h-12 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] text-base font-mono-num font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#DCE9FF]/50 dark:hover:bg-[#1A335C] disabled:opacity-40 transition-colors cursor-pointer"
           >
             0
           </button>
           <button
             type="button"
+            disabled={isLockedOut}
             onClick={popDigit}
-            className="h-12 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] flex items-center justify-center text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] cursor-pointer"
+            className="h-12 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] flex items-center justify-center text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] disabled:opacity-40 cursor-pointer"
             aria-label="Backspace"
           >
             <Delete className="w-4 h-4" />

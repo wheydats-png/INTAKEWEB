@@ -93,11 +93,26 @@ export interface AppSettings {
   theme: ThemeMode;
   defaultPaperSize: PaperSize;
   customLogoDataUrl: string | null;
+  lguLogoDataUrl: string | null;
+  bagongPilipinasLogoDataUrl: string | null;
+  updateFeedUrl: string;
+  lastUpdateCheckAt: string | null;
   pinEnabled: boolean;
   pinHash: string | null;
   pinSalt: string | null;
   lastBackupAt: string | null;
   schemaVersion: number;
+}
+
+export interface SystemUpdateCheckResult {
+  status: 'up-to-date' | 'update-available' | 'pwa-ready' | 'offline' | 'unconfigured' | 'error';
+  currentVersion: string;
+  latestVersion?: string;
+  releaseNotes?: string;
+  downloadUrl?: string;
+  publishedAt?: string;
+  message: string;
+  checkedAt: string;
 }
 
 export interface LocalSnapshot {
@@ -162,6 +177,7 @@ export interface DuplicateMatch {
 
 export interface BnisDesktopBridge {
   isElectron: true;
+  getAppVersion?: () => Promise<string>;
   getDbPath: () => Promise<string>;
   getAllCenters: () => Promise<Center[]>;
   saveCenter: (center: Center) => Promise<void>;
@@ -175,6 +191,8 @@ export interface BnisDesktopBridge {
   getSnapshots: () => Promise<LocalSnapshot[]>;
   saveSnapshot: (snapshot: LocalSnapshot) => Promise<void>;
   replaceAllData: (centers: Center[], children: ChildRecord[]) => Promise<void>;
+  checkForUpdates?: (feedUrl: string) => Promise<SystemUpdateCheckResult>;
+  downloadAndInstallUpdate?: (downloadUrl: string) => Promise<{ ok: boolean; message: string }>;
 }
 
 declare global {
