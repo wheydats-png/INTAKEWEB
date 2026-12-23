@@ -5,6 +5,7 @@ const { app, BrowserWindow, ipcMain, session } = require('electron');
 const db = require('./sqlite-db.cjs');
 
 let mainWindow = null;
+const DEFAULT_UPDATE_FEED_URL = 'https://api.github.com/repos/wheydats-png/INTAKEWEB/releases/latest';
 
 function isSafeHttpsUrl(rawUrl) {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
@@ -161,19 +162,14 @@ app.whenReady().then(() => {
     return db.replaceAllData(centers, children);
   });
 
-  // Safe HTTPS-only System Update Checker (supports GitHub Releases API or custom DSWD XII JSON manifest)
+  // Safe HTTPS-only System Update Checker (defaults to built-in GitHub Releases feed)
   ipcMain.handle('bnis:checkForUpdates', async (_e, feedUrl) => {
     const currentVersion = app.getVersion();
     const checkedAt = new Date().toISOString();
-    if (!feedUrl || typeof feedUrl !== 'string' || !feedUrl.trim()) {
-      return {
-        status: 'unconfigured',
-        currentVersion,
-        message: `Installed desktop version is v${currentVersion}. Enter your official DSWD XII / GitHub Releases HTTPS URL below to enable 1-click in-place updates.`,
-        checkedAt,
-      };
-    }
-    if (!isSafeHttpsUrl(feedUrl)) {
+    const effectiveUrl =
+      typeof feedUrl === 'string' && feedUrl.trim() ? feedUrl.trim() : DEFAULT_UPDATE_FEED_URL;
+
+    if (!isSafeHttpsUrl(effectiveUrl)) {
       return {
         status: 'error',
         currentVersion,
@@ -185,7 +181,7 @@ app.whenReady().then(() => {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 12000);
-      const response = await fetch(feedUrl.trim(), {
+      const response = await fetch(effectiveUrl, {
         headers: {
           Accept: 'application/json',
           'User-Agent': `BNIS-Intake-DSWD12/${currentVersion}`,
@@ -195,10 +191,19 @@ app.whenReady().then(() => {
       clearTimeout(timer);
 
       if (!response.ok) {
+        if (response.status === 404 && effectiveUrl.includes('api.github.com/repos/')) {
+          return {
+            status: 'up-to-date',
+            currentVersion,
+            latestVersion: currentVersion,
+            message: `Connected to GitHub updates (v${currentVersion}), but no published Release tag was found yet. Publish a Release on GitHub with the Setup .exe attached and check again.`,
+            checkedAt,
+          };
+        }
         return {
           status: 'error',
           currentVersion,
-          message: `Update server responded with HTTP ${response.status}.`,
+          message: `Update server responded with HTTP ${response.status}. Verify that the GitHub repository is Public.`,
           checkedAt,
         };
       }

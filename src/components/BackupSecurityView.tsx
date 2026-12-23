@@ -34,7 +34,7 @@ import {
   sanitizeUploadedLogoImage,
   validateSafeHttpsUpdateUrl,
 } from '../utils/security';
-import { APP_VERSION, applyPwaUpdateNow } from '../utils/updater';
+import { APP_VERSION, DEFAULT_UPDATE_FEED_URL, applyPwaUpdateNow } from '../utils/updater';
 import { BagongPilipinasLogo } from './BagongPilipinasLogo';
 import { BatangNutriCareLogo } from './BatangNutriCareLogo';
 
@@ -84,7 +84,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
 
   const [logoError, setLogoError] = useState<string | null>(null);
 
-  const [feedUrlDraft, setFeedUrlDraft] = useState(settings.updateFeedUrl || '');
+  const [feedUrlDraft, setFeedUrlDraft] = useState(settings.updateFeedUrl || DEFAULT_UPDATE_FEED_URL);
   const [feedUrlError, setFeedUrlError] = useState<string | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState(false);
 
@@ -103,7 +103,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
   }, []);
 
   useEffect(() => {
-    setFeedUrlDraft(settings.updateFeedUrl || '');
+    setFeedUrlDraft(settings.updateFeedUrl || DEFAULT_UPDATE_FEED_URL);
   }, [settings.updateFeedUrl]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -166,12 +166,14 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
   const handleSaveFeedAndCheck = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedUrlError(null);
-    const check = validateSafeHttpsUpdateUrl(feedUrlDraft);
+    const candidate = feedUrlDraft.trim() || DEFAULT_UPDATE_FEED_URL;
+    const check = validateSafeHttpsUpdateUrl(candidate);
     if (!check.valid) {
       setFeedUrlError(check.error || 'Invalid HTTPS URL.');
       return;
     }
-    const cleanUrl = check.normalized || '';
+    const cleanUrl = check.normalized || DEFAULT_UPDATE_FEED_URL;
+    setFeedUrlDraft(cleanUrl);
     await onUpdateSettings({ updateFeedUrl: cleanUrl });
     await onCheckForUpdates(cleanUrl);
   };
@@ -384,7 +386,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
                 setFeedUrlDraft(e.target.value);
                 setFeedUrlError(null);
               }}
-              placeholder="https://api.github.com/repos/your-org/bnis-intake/releases/latest"
+              placeholder={DEFAULT_UPDATE_FEED_URL}
               className="flex-1 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] px-3.5 py-2 text-xs font-mono-num text-[#141923] dark:text-[#EDF2FA] focus:border-[#2962B2] focus:outline-none"
             />
             <button
@@ -399,8 +401,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
             <p className="text-xs font-medium text-[#D32F2F] dark:text-[#FF9494]">{feedUrlError}</p>
           )}
           <p className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC]">
-            HTTPS-only. When your IT office uploads a new release to GitHub Releases or a DSWD XII server, staff simply click{' '}
-            <strong>Check for System Updates</strong> to upgrade in-place without uninstalling.
+            Pre-configured to your official GitHub Releases feed (<span className="font-mono-num">wheydats-png/INTAKEWEB</span>). Whenever you publish a new Release with the updated Setup <span className="font-mono-num">.exe</span>, staff simply click <strong>Check for System Updates</strong> to upgrade in-place without uninstalling.
           </p>
         </form>
       </section>

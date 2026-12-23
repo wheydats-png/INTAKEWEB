@@ -1,7 +1,9 @@
 import { SystemUpdateCheckResult } from '../types/bnis';
 import { validateSafeHttpsUpdateUrl } from './security';
 
-export const APP_VERSION = '1.1.1';
+export const APP_VERSION = '1.1.2';
+export const DEFAULT_UPDATE_FEED_URL =
+  'https://api.github.com/repos/wheydats-png/INTAKEWEB/releases/latest';
 
 /**
  * Compares two SemVer strings (e.g., "1.1.0" vs "1.2.0").
@@ -42,8 +44,9 @@ export async function checkForSystemUpdates(updateFeedUrl: string): Promise<Syst
     };
   }
 
-  // Validate configured update URL if provided
-  const urlCheck = validateSafeHttpsUpdateUrl(updateFeedUrl);
+  // Always fall back to the built-in official GitHub Releases feed if left blank
+  const targetUrl = (updateFeedUrl || '').trim() || DEFAULT_UPDATE_FEED_URL;
+  const urlCheck = validateSafeHttpsUpdateUrl(targetUrl);
   if (!urlCheck.valid) {
     return {
       status: 'error',
@@ -52,7 +55,7 @@ export async function checkForSystemUpdates(updateFeedUrl: string): Promise<Syst
       checkedAt,
     };
   }
-  const cleanUrl = urlCheck.normalized || '';
+  const cleanUrl = urlCheck.normalized || DEFAULT_UPDATE_FEED_URL;
 
   // 1. Electron Windows Desktop Mode
   if (isDesktop && window.bnisDesktop?.checkForUpdates) {
@@ -106,10 +109,19 @@ export async function checkForSystemUpdates(updateFeedUrl: string): Promise<Syst
         cache: 'no-store',
       });
       if (!resp.ok) {
+        if (resp.status === 404 && cleanUrl.includes('api.github.com/repos/')) {
+          return {
+            status: 'up-to-date',
+            currentVersion: APP_VERSION,
+            latestVersion: APP_VERSION,
+            message: `Connected to GitHub updates (v${APP_VERSION}), but no published release tag is live yet. Publish a Release on GitHub with your Setup .exe attached and check again.`,
+            checkedAt,
+          };
+        }
         return {
           status: 'error',
           currentVersion: APP_VERSION,
-          message: `Update server returned HTTP ${resp.status}. Verify your Release Feed URL.`,
+          message: `Update server returned HTTP ${resp.status}. Verify your Release Feed URL and make sure the GitHub repository is Public.`,
           checkedAt,
         };
       }

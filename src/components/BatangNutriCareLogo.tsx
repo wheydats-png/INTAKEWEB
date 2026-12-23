@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-export const OFFICIAL_BATANG_NUTRICARE_SRC = '/assets/aistudio/images__1__e7891880.jpg';
+export const OFFICIAL_BATANG_NUTRICARE_SRC = './assets/aistudio/images__1__e7891880.jpg';
 
 // Exact crop bounds of the horizontal "SUPPLEMENTARY FEEDING PROGRAM / 4-Tile / Batang Nutri-Care" logo
 // inside the official attached poster image.
@@ -66,7 +66,7 @@ export function loadOfficialHorizontalLogoDataUrl(): Promise<string> {
         }
         ctx.putImageData(imgData, 0, 0);
 
-        const dataUrl = canvas.toDataURL('image/png');
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
         cachedHorizontalLogoUrl = dataUrl;
         resolve(dataUrl);
       } catch {
@@ -123,7 +123,7 @@ export async function resolveLogoForPdf(customLogoDataUrl: string | null): Promi
   }
 
   const official = await loadOfficialHorizontalLogoDataUrl();
-  return { dataUrl: official, aspectRatio: CROP_W / CROP_H, format: 'PNG' };
+  return { dataUrl: official, aspectRatio: CROP_W / CROP_H, format: 'JPEG' };
 }
 
 interface LogoBannerProps {

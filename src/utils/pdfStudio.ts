@@ -839,43 +839,104 @@ async function buildQrIdCardsPdf(doc: jsPDF, center: Center, children: ChildReco
     const y = marginY + row * (cardH + gapY);
     const child = sorted[i];
 
-    // Card frame
+    // Card frame (crisp white background + navy border)
+    doc.setFillColor(255, 255, 255);
     doc.setDrawColor(10, 36, 84);
     doc.setLineWidth(0.45);
-    doc.roundedRect(x, y, cardW, cardH, 3, 3, 'S');
+    doc.roundedRect(x, y, cardW, cardH, 3, 3, 'FD');
 
-    // Header band
-    doc.setFillColor(10, 36, 84);
-    doc.rect(x, y, cardW, 11.5, 'F');
-    doc.setFillColor(107, 158, 46);
-    doc.rect(x, y + 11.5, cardW, 1.4, 'F');
+    // Top White Official Logo Header Band (Horizontal Batang Nutri-Care + Center Text + LGU + Bagong Pilipinas)
+    const headerH = 13.5;
+    let leftTextLimitX = x + 3;
+    let rightTextLimitX = x + cardW - 3;
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
-    doc.setTextColor(255, 255, 255);
-    doc.text('DSWD FIELD OFFICE XII · BATANG NUTRI-CARE', x + 3.5, y + 5.0);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.3);
-    doc.text(`${center.facilityName} · ${center.cityMunicipality}`, x + 3.5, y + 9.2);
+    // 1. Left: Horizontal Batang Nutri-Care Logo
+    if (logos.sfpLogo.dataUrl) {
+      try {
+        const { w: sfpW, h: sfpH } = fitLogoBox(logos.sfpLogo.aspectRatio, 26, headerH - 3.2);
+        const sfpX = x + 2.5;
+        const sfpY = y + (headerH - sfpH) / 2;
+        doc.addImage(logos.sfpLogo.dataUrl, logos.sfpLogo.format, sfpX, sfpY, sfpW, sfpH, 'sfp-logo', 'FAST');
+        leftTextLimitX = sfpX + sfpW + 2;
+      } catch {
+        // Fallback handled by center text
+      }
+    }
 
-    // Optional miniature LGU seal on top-right of ID card header
+    // 2. Right: Bagong Pilipinas (far right) + LGU Official Seal (immediately before Bagong Pilipinas)
+    let rightEdgeX = x + cardW - 2.2;
+    if (logos.bagongPilipinas.dataUrl) {
+      try {
+        const { w: bpW, h: bpH } = fitLogoBox(logos.bagongPilipinas.aspectRatio, 9.5, headerH - 3.2);
+        rightEdgeX -= bpW;
+        const bpY = y + (headerH - bpH) / 2;
+        doc.addImage(
+          logos.bagongPilipinas.dataUrl,
+          logos.bagongPilipinas.format,
+          rightEdgeX,
+          bpY,
+          bpW,
+          bpH,
+          'bp-logo',
+          'FAST'
+        );
+        rightEdgeX -= 1.8;
+      } catch {
+        // Ignore if unable to render mini emblem
+      }
+    }
+
     if (logos.lguLogo?.dataUrl) {
       try {
-        const { w: sealW, h: sealH } = fitLogoBox(logos.lguLogo.aspectRatio, 8.4, 8.4);
+        const { w: sealW, h: sealH } = fitLogoBox(logos.lguLogo.aspectRatio, 9.2, headerH - 3.4);
+        rightEdgeX -= sealW;
+        const sealY = y + (headerH - sealH) / 2;
         doc.addImage(
           logos.lguLogo.dataUrl,
           logos.lguLogo.format,
-          x + cardW - sealW - 2.2,
-          y + (11.5 - sealH) / 2,
+          rightEdgeX,
+          sealY,
           sealW,
           sealH,
           'lgu-logo',
           'FAST'
         );
+        rightEdgeX -= 1.5;
       } catch {
         // Ignore if unable to render mini seal
       }
     }
+    rightTextLimitX = rightEdgeX;
+
+    // 3. Center Header Text (fits cleanly between Batang Nutri-Care and LGU/Bagong Pilipinas)
+    const centerAvailW = Math.max(20, rightTextLimitX - leftTextLimitX);
+    const headerCenterX = leftTextLimitX + centerAvailW / 2;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.2);
+    doc.setTextColor(10, 36, 84);
+    const titleLine = doc.splitTextToSize('DSWD FIELD OFFICE XII', centerAvailW)[0] || 'DSWD FO XII';
+    doc.text(titleLine, headerCenterX, y + 4.8, { align: 'center' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.2);
+    doc.setTextColor(41, 98, 178);
+    const progLine = doc.splitTextToSize(`SFP · ${center.cycleYear}`, centerAvailW)[0] || 'SFP CY 2026';
+    doc.text(progLine, headerCenterX, y + 8.1, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(5.0);
+    doc.setTextColor(75, 86, 105);
+    const facLine =
+      doc.splitTextToSize(`${center.facilityName}, ${center.cityMunicipality}`, centerAvailW)[0] ||
+      center.facilityName;
+    doc.text(facLine, headerCenterX, y + 11.2, { align: 'center' });
+
+    // Official Government Navy + Nutri-Care Green Accent Bar under Header
+    doc.setFillColor(10, 36, 84);
+    doc.rect(x + 0.25, y + headerH, cardW - 0.5, 1.0, 'F');
+    doc.setFillColor(107, 158, 46);
+    doc.rect(x + 0.25, y + headerH + 1.0, cardW - 0.5, 0.75, 'F');
 
     // QR Code image
     const qrPayload = `${child.childCode}|${formatChildIntakeName(child)}|${child.dob}`;
@@ -884,36 +945,38 @@ async function buildQrIdCardsPdf(doc: jsPDF, center: Center, children: ChildReco
       width: 180,
       color: { dark: '#141923', light: '#FFFFFF' },
     });
-    const qrSize = Math.min(33, cardH - 20);
-    doc.addImage(qrDataUrl, 'PNG', x + 4, y + 15.5, qrSize, qrSize);
+    const bodyTop = y + headerH + 3.2;
+    const qrSize = Math.min(31, cardH - headerH - 9.5);
+    doc.addImage(qrDataUrl, 'PNG', x + 4, bodyTop, qrSize, qrSize);
 
     // Student details beside QR
     const infoX = x + qrSize + 7.5;
     const infoMaxW = cardW - qrSize - 11;
 
     doc.setFont('courier', 'bold');
-    doc.setFontSize(8.8);
+    doc.setFontSize(8.5);
     doc.setTextColor(41, 98, 178);
-    doc.text(child.childCode, infoX, y + 20.5);
+    doc.text(child.childCode, infoX, bodyTop + 4.8);
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
+    doc.setFontSize(7.8);
     doc.setTextColor(20, 25, 35);
     const nameLines = doc.splitTextToSize(formatChildIntakeName(child), infoMaxW) as string[];
-    doc.text(nameLines.slice(0, 2), infoX, y + 26.2);
+    doc.text(nameLines.slice(0, 2), infoX, bodyTop + 10.2);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.9);
+    doc.setFontSize(6.6);
     doc.setTextColor(75, 86, 105);
-    doc.text(`Sex: ${child.sex === 'M' ? 'Male' : 'Female'}  |  ${beneficiaryTypeLabel(child.beneficiaryType)}`, infoX, y + 36.2);
-    doc.text(`DOB: ${formatDswdDate(child.dob) || '—'}`, infoX, y + 41.0);
-    doc.text(`Parent: ${(formatParentIntakeName(child) || '—').slice(0, 26)}`, infoX, y + 45.8);
+    doc.text(`Sex: ${child.sex === 'M' ? 'Male' : 'Female'}  |  ${beneficiaryTypeLabel(child.beneficiaryType)}`, infoX, bodyTop + 19.6);
+    doc.text(`DOB: ${formatDswdDate(child.dob) || '—'}`, infoX, bodyTop + 24.1);
+    const parentLine = doc.splitTextToSize(`Parent: ${formatParentIntakeName(child) || '—'}`, infoMaxW)[0] || 'Parent: —';
+    doc.text(parentLine, infoX, bodyTop + 28.6);
 
-    // Barcode-style footer strip
+    // Barcode-style footer strip below QR
     doc.setFont('courier', 'bold');
-    doc.setFontSize(6.8);
+    doc.setFontSize(6.5);
     doc.setTextColor(20, 25, 35);
-    doc.text(`*${child.childCode}*`, x + 4 + qrSize / 2, y + cardH - 2.6, { align: 'center' });
+    doc.text(`*${child.childCode}*`, x + 4 + qrSize / 2, y + cardH - 2.4, { align: 'center' });
   }
 }
 

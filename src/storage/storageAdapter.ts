@@ -1,5 +1,6 @@
 import { AppSettings, BackupPayload, Center, ChildRecord, LocalSnapshot } from '../types/bnis';
 import { generateId } from '../utils/formatters';
+import { DEFAULT_UPDATE_FEED_URL } from '../utils/updater';
 
 const DB_NAME = 'BNISIntakeDB';
 const DB_VERSION = 1;
@@ -15,7 +16,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   customLogoDataUrl: null,
   lguLogoDataUrl: null,
   bagongPilipinasLogoDataUrl: null,
-  updateFeedUrl: '',
+  updateFeedUrl: DEFAULT_UPDATE_FEED_URL,
   lastUpdateCheckAt: null,
   pinEnabled: false,
   pinHash: null,
@@ -137,10 +138,17 @@ export const storageAdapter = {
         window.bnisDesktop!.getSettings(),
         window.bnisDesktop!.getSnapshots(),
       ]);
+      const mergedElectronSettings: AppSettings = {
+        ...DEFAULT_SETTINGS,
+        ...(rawSettings || {}),
+      };
+      if (!mergedElectronSettings.updateFeedUrl?.trim()) {
+        mergedElectronSettings.updateFeedUrl = DEFAULT_UPDATE_FEED_URL;
+      }
       return {
         centers,
         children,
-        settings: { ...DEFAULT_SETTINGS, ...(rawSettings || {}) },
+        settings: mergedElectronSettings,
         snapshots: snapshots.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
       };
     }
@@ -152,7 +160,10 @@ export const storageAdapter = {
       idbGetAll<LocalSnapshot>(STORE_SNAPSHOTS),
     ]);
 
-    const settings = { ...DEFAULT_SETTINGS, ...(settingsList[0] || {}) };
+    const settings: AppSettings = { ...DEFAULT_SETTINGS, ...(settingsList[0] || {}) };
+    if (!settings.updateFeedUrl?.trim()) {
+      settings.updateFeedUrl = DEFAULT_UPDATE_FEED_URL;
+    }
     return {
       centers,
       children,
