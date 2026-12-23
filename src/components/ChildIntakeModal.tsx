@@ -1,0 +1,1093 @@
+import React, { useMemo, useState } from 'react';
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, Save, X } from 'lucide-react';
+import {
+  DISABILITY_OPTIONS,
+  EXTENSION_NAMES,
+  INCOME_SOURCE_OPTIONS,
+  IP_AFFILIATION_OPTIONS,
+  MEAL_TYPE_OPTIONS,
+  PES_MODULES,
+} from '../data/region12Lgus';
+import { BeneficiaryType, Center, ChildRecord, Sex, WeighingEntry } from '../types/bnis';
+import {
+  calculateAgeInDays,
+  findDuplicateChildren,
+  formatAgeHuman,
+  formatDswdDate,
+  formatIntakeFullName,
+  generateChildCode,
+  generateId,
+  todayIsoDate,
+  validateMiddleName,
+} from '../utils/formatters';
+import { evaluateStage, formatZScore, whoSeverityClasses } from '../utils/whoGrowth';
+
+interface ChildIntakeModalProps {
+  center: Center;
+  allCenters: Center[];
+  allChildren: ChildRecord[];
+  initialChild?: ChildRecord | null;
+  siblingTemplate?: ChildRecord | null;
+  defaultBeneficiaryType?: BeneficiaryType;
+  initialStep?: 1 | 2 | 3 | 4;
+  onSave: (child: ChildRecord) => Promise<void> | void;
+  onClose: () => void;
+}
+
+const STEP_LABELS: { step: 1 | 2 | 3 | 4; title: string; subtitle: string }[] = [
+  { step: 1, title: '1. Child Profile', subtitle: 'Identity, PSN & status' },
+  { step: 2, title: '2. Health & Meals', subtitle: 'Vitamins, allergies & care' },
+  { step: 3, title: '3. Parent & PES', subtitle: 'Guardian, 4Ps & modules' },
+  { step: 4, title: '4. Nutritional Status', subtitle: 'Baseline, 90d & 180d WHO' },
+];
+
+export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
+  center,
+  allCenters,
+  allChildren,
+  initialChild,
+  siblingTemplate,
+  defaultBeneficiaryType = 'ORIGINAL',
+  initialStep = 1,
+  onSave,
+  onClose,
+}) => {
+  const isEditing = Boolean(initialChild);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(initialStep);
+
+  // Step 1
+  const [firstName, setFirstName] = useState(initialChild?.firstName || '');
+  const [middleName, setMiddleName] = useState(initialChild?.middleName || '');
+  const [noMiddleName, setNoMiddleName] = useState(initialChild?.noMiddleName || false);
+  const [lastName, setLastName] = useState(initialChild?.lastName || siblingTemplate?.lastName || '');
+  const [extensionName, setExtensionName] = useState(initialChild?.extensionName || '');
+  const [sex, setSex] = useState<Sex>(initialChild?.sex || 'M');
+  const [dob, setDob] = useState(initialChild?.dob || '');
+  const [childPsn, setChildPsn] = useState(initialChild?.childPsn || '');
+  const [beneficiaryType, setBeneficiaryType] = useState<BeneficiaryType>(
+    initialChild?.beneficiaryType || defaultBeneficiaryType
+  );
+  const [disabilityType, setDisabilityType] = useState(initialChild?.disabilityType || 'None');
+  const [childOfSoloParent, setChildOfSoloParent] = useState(
+    initialChild?.childOfSoloParent ?? siblingTemplate?.childOfSoloParent ?? false
+  );
+  const [monitoredEo70, setMonitoredEo70] = useState(
+    initialChild?.monitoredEo70 ?? siblingTemplate?.monitoredEo70 ?? false
+  );
+
+  // Step 2
+  const [mealType, setMealType] = useState(initialChild?.mealType || 'Hotmeal and Milk');
+  const [dewormed, setDewormed] = useState(initialChild?.dewormed ?? false);
+  const [vitaminA, setVitaminA] = useState(initialChild?.vitaminA ?? false);
+  const [foodAllergy, setFoodAllergy] = useState(initialChild?.foodAllergy || 'None');
+  const [otherMedicalConditions, setOtherMedicalConditions] = useState(
+    initialChild?.otherMedicalConditions || 'None'
+  );
+  const [referredSocialServices, setReferredSocialServices] = useState(
+    initialChild?.referredSocialServices ?? false
+  );
+
+  // Step 3 (Cloned if Add Sibling!)
+  const parentSrc = initialChild || siblingTemplate;
+  const [parentFirstName, setParentFirstName] = useState(parentSrc?.parentFirstName || '');
+  const [parentMiddleName, setParentMiddleName] = useState(parentSrc?.parentMiddleName || '');
+  const [parentNoMiddleName, setParentNoMiddleName] = useState(parentSrc?.parentNoMiddleName || false);
+  const [parentLastName, setParentLastName] = useState(parentSrc?.parentLastName || '');
+  const [parentExtensionName, setParentExtensionName] = useState(parentSrc?.parentExtensionName || '');
+  const [parentSex, setParentSex] = useState<Sex>(parentSrc?.parentSex || 'F');
+  const [parentPsn, setParentPsn] = useState(parentSrc?.parentPsn || '');
+  const [sourceOfIncome, setSourceOfIncome] = useState(parentSrc?.sourceOfIncome || '');
+  const [ipAffiliation, setIpAffiliation] = useState(parentSrc?.ipAffiliation || 'None');
+  const [pantawidHouseholdNo, setPantawidHouseholdNo] = useState(parentSrc?.pantawidHouseholdNo || '');
+  const [parentWithDisability, setParentWithDisability] = useState(parentSrc?.parentWithDisability ?? false);
+  const [attendedPes, setAttendedPes] = useState(parentSrc?.attendedPes ?? false);
+  const [pesModules, setPesModules] = useState<number[]>(parentSrc?.pesModules || []);
+
+  // Step 4 — 3 Stages Only (Baseline, Midline 90d, Endline 180d)
+  const [baseline, setBaseline] = useState<WeighingEntry>(
+    initialChild?.baseline || { date: todayIsoDate(), heightCm: null, weightKg: null }
+  );
+  const [midline90, setMidline90] = useState<WeighingEntry>(
+    initialChild?.midline90 || { date: '', heightCm: null, weightKg: null }
+  );
+  const [endline180, setEndline180] = useState<WeighingEntry>(
+    initialChild?.endline180 || { date: '', heightCm: null, weightKg: null }
+  );
+
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const childPreview = formatIntakeFullName(firstName, middleName, noMiddleName, lastName, extensionName);
+  const parentPreview = formatIntakeFullName(
+    parentFirstName,
+    parentMiddleName,
+    parentNoMiddleName,
+    parentLastName,
+    parentExtensionName
+  );
+
+  const childMiddleErr = useMemo(() => {
+    if (!middleName && !noMiddleName) return null;
+    return validateMiddleName(middleName, noMiddleName);
+  }, [middleName, noMiddleName]);
+
+  const parentMiddleErr = useMemo(() => {
+    if (!parentMiddleName && !parentNoMiddleName) return null;
+    return validateMiddleName(parentMiddleName, parentNoMiddleName);
+  }, [parentMiddleName, parentNoMiddleName]);
+
+  const exactAgeDays = useMemo(
+    () => calculateAgeInDays(dob, baseline.date || todayIsoDate()),
+    [dob, baseline.date]
+  );
+
+  const duplicateMatches = useMemo(
+    () => findDuplicateChildren(firstName, lastName, dob, allChildren, allCenters, initialChild?.id),
+    [firstName, lastName, dob, allChildren, allCenters, initialChild?.id]
+  );
+
+  // Live WHO evaluations for the 3 stages
+  const evalBaseline = useMemo(() => evaluateStage(sex, dob, baseline), [sex, dob, baseline]);
+  const evalMidline = useMemo(
+    () => evaluateStage(sex, dob, midline90, baseline),
+    [sex, dob, midline90, baseline]
+  );
+  const evalEndline = useMemo(
+    () => evaluateStage(sex, dob, endline180, baseline),
+    [sex, dob, endline180, baseline]
+  );
+
+  const togglePesModule = (modId: number) => {
+    setPesModules((prev) =>
+      prev.includes(modId) ? prev.filter((id) => id !== modId) : [...prev, modId].sort((a, b) => a - b)
+    );
+  };
+
+  const validateStep = (targetStep: 1 | 2 | 3 | 4): string | null => {
+    if (targetStep === 1) {
+      if (!firstName.trim()) return 'Child First Name is required.';
+      if (!lastName.trim()) return 'Child Last Name is required.';
+      const midErr = validateMiddleName(middleName, noMiddleName);
+      if (midErr) return `Child Middle Name: ${midErr}`;
+      if (!dob) return 'Child Date of Birth is required.';
+    }
+    if (targetStep === 3) {
+      if (parentFirstName.trim() || parentLastName.trim()) {
+        const pMidErr = validateMiddleName(parentMiddleName, parentNoMiddleName);
+        if (pMidErr) return `Parent Middle Name: ${pMidErr}`;
+      }
+    }
+    return null;
+  };
+
+  const handleNext = () => {
+    const err = validateStep(step);
+    if (err) {
+      setValidationError(err);
+      return;
+    }
+    setValidationError(null);
+    if (step < 4) setStep((step + 1) as 1 | 2 | 3 | 4);
+  };
+
+  const handleFinalSave = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const err1 = validateStep(1);
+    if (err1) {
+      setStep(1);
+      setValidationError(err1);
+      return;
+    }
+    const err3 = validateStep(3);
+    if (err3) {
+      setStep(3);
+      setValidationError(err3);
+      return;
+    }
+
+    setValidationError(null);
+    setSaving(true);
+    try {
+      const now = new Date().toISOString();
+      const existingCodes = new Set(allChildren.map((c) => c.childCode));
+      const record: ChildRecord = {
+        id: initialChild?.id || generateId('chd'),
+        centerId: center.id,
+        childCode: initialChild?.childCode || generateChildCode(existingCodes),
+        beneficiaryType,
+        bnisEncoded: initialChild?.bnisEncoded ?? false,
+        firstName: firstName.trim(),
+        middleName: noMiddleName ? '' : middleName.trim(),
+        noMiddleName,
+        lastName: lastName.trim(),
+        extensionName: extensionName.trim(),
+        sex,
+        dob,
+        childPsn: childPsn.trim(),
+        disabilityType: disabilityType.trim() || 'None',
+        childOfSoloParent,
+        monitoredEo70,
+        mealType: mealType.trim() || 'Hotmeal and Milk',
+        dewormed,
+        vitaminA,
+        foodAllergy: foodAllergy.trim() || 'None',
+        otherMedicalConditions: otherMedicalConditions.trim() || 'None',
+        referredSocialServices,
+        parentFirstName: parentFirstName.trim(),
+        parentMiddleName: parentNoMiddleName ? '' : parentMiddleName.trim(),
+        parentNoMiddleName,
+        parentLastName: parentLastName.trim(),
+        parentExtensionName: parentExtensionName.trim(),
+        parentSex,
+        parentPsn: parentPsn.trim(),
+        sourceOfIncome: sourceOfIncome.trim(),
+        ipAffiliation: ipAffiliation.trim() || 'None',
+        pantawidHouseholdNo: pantawidHouseholdNo.trim(),
+        parentWithDisability,
+        attendedPes,
+        pesModules,
+        baseline,
+        midline90,
+        endline180,
+        createdAt: initialChild?.createdAt || now,
+        updatedAt: now,
+      };
+      await onSave(record);
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const parseNum = (val: string): number | null => {
+    const trimmed = val.trim();
+    if (!trimmed) return null;
+    const n = parseFloat(trimmed);
+    return isNaN(n) || n <= 0 ? null : n;
+  };
+
+  const inputCls =
+    'w-full rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#11161F] px-3 py-2 text-sm text-[#141923] dark:text-[#EDF2FA] placeholder:text-[#4B5669]/60 focus:border-[#2962B2] dark:focus:border-[#8FB8FF] focus:outline-none';
+  const labelCls = 'block text-xs font-semibold text-[#4B5669] dark:text-[#9AA7BC] mb-1.5';
+
+  const renderStageCard = (
+    title: string,
+    subtitle: string,
+    entry: WeighingEntry,
+    setEntry: React.Dispatch<React.SetStateAction<WeighingEntry>>,
+    evaluation: ReturnType<typeof evaluateStage>,
+    showDeltas: boolean
+  ) => (
+    <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] p-4 space-y-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h4 className="text-sm font-bold text-[#141923] dark:text-[#EDF2FA]">{title}</h4>
+          <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC]">{subtitle}</p>
+        </div>
+        {evaluation.ageDays !== null && (
+          <span className="text-xs font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">
+            Age at weighing: <strong className="text-[#141923] dark:text-[#EDF2FA]">{evaluation.ageDays} days</strong> ({evaluation.ageMonths}m)
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label className={labelCls}>Date of Weighing</label>
+          <input
+            type="date"
+            value={entry.date}
+            onChange={(e) => setEntry((prev) => ({ ...prev, date: e.target.value }))}
+            className={`${inputCls} font-mono-num`}
+          />
+          {entry.date && (
+            <p className="mt-1 text-[11px] font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">
+              Sheet: {formatDswdDate(entry.date)}
+            </p>
+          )}
+        </div>
+        <div>
+          <label className={labelCls}>Height / Length (cm)</label>
+          <input
+            type="number"
+            step="0.1"
+            min="45"
+            max="130"
+            value={entry.heightCm ?? ''}
+            onChange={(e) => setEntry((prev) => ({ ...prev, heightCm: parseNum(e.target.value) }))}
+            className={`${inputCls} font-mono-num`}
+            placeholder="e.g., 95.4"
+          />
+        </div>
+        <div>
+          <label className={labelCls}>Weight (kg)</label>
+          <input
+            type="number"
+            step="0.1"
+            min="2"
+            max="45"
+            value={entry.weightKg ?? ''}
+            onChange={(e) => setEntry((prev) => ({ ...prev, weightKg: parseNum(e.target.value) }))}
+            className={`${inputCls} font-mono-num`}
+            placeholder="e.g., 14.2"
+          />
+        </div>
+      </div>
+
+      {/* Live WHO Classification Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-[#CBD5E4]/70 dark:border-[#2D394D]">
+        {[
+          { code: 'WFA', name: 'Weight-for-Age', res: evaluation.wfa },
+          { code: 'HFA', name: 'Height-for-Age', res: evaluation.hfa },
+          { code: 'WFH', name: 'Weight-for-Height', res: evaluation.wfh },
+        ].map((metric) => (
+          <div
+            key={metric.code}
+            className={`rounded-lg px-3 py-2 flex items-center justify-between gap-2 ${whoSeverityClasses(
+              metric.res.severity
+            )}`}
+          >
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold opacity-80">{metric.code} · {metric.name}</p>
+              <p className="text-xs font-bold truncate">{metric.res.label}</p>
+            </div>
+            <span className="text-xs font-mono-num font-bold shrink-0">
+              {metric.res.zScore !== null ? `Z ${formatZScore(metric.res.zScore)}` : '—'}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      {showDeltas && (evaluation.weightGainKg !== null || evaluation.heightGainCm !== null) && (
+        <div className="flex flex-wrap items-center gap-4 text-xs font-mono-num text-[#4B5669] dark:text-[#9AA7BC] pt-1">
+          {evaluation.weightGainKg !== null && (
+            <span>
+              Weight change from Baseline:{' '}
+              <strong
+                className={
+                  evaluation.weightGainKg >= 0
+                    ? 'text-[#126639] dark:text-[#7BE0A8]'
+                    : 'text-[#B71C1C] dark:text-[#FF9494]'
+                }
+              >
+                {evaluation.weightGainKg > 0 ? `+${evaluation.weightGainKg.toFixed(2)}` : evaluation.weightGainKg.toFixed(2)} kg
+              </strong>
+            </span>
+          )}
+          {evaluation.heightGainCm !== null && (
+            <span>
+              Height gain from Baseline:{' '}
+              <strong className="text-[#2962B2] dark:text-[#8FB8FF]">
+                {evaluation.heightGainCm > 0 ? `+${evaluation.heightGainCm.toFixed(1)}` : evaluation.heightGainCm.toFixed(1)} cm
+              </strong>
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-4 overflow-y-auto">
+      <div className="w-full max-w-4xl rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] shadow-2xl my-4 flex flex-col max-h-[92vh]">
+        {/* Header */}
+        <div className="px-6 py-4 border-b border-[#CBD5E4] dark:border-[#2D394D] flex items-center justify-between gap-4 shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold text-[#141923] dark:text-[#EDF2FA] truncate">
+              {isEditing
+                ? `Edit Beneficiary · ${initialChild?.childCode}`
+                : siblingTemplate
+                ? 'Encode Sibling (Parent & PES Pre-filled)'
+                : `New Beneficiary Intake · ${center.facilityName}`}
+            </h2>
+            <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
+              Official DSWD Region XII 4-Step Intake · Tab to navigate fields rapidly
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-[#4B5669] hover:bg-[#F2F5FA] dark:text-[#9AA7BC] dark:hover:bg-[#263143] cursor-pointer"
+            aria-label="Close intake form"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* 4-Step Progress Bar */}
+        <div className="px-6 py-3 border-b border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0">
+          {STEP_LABELS.map((item) => {
+            const active = step === item.step;
+            const completed = step > item.step;
+            return (
+              <button
+                key={item.step}
+                type="button"
+                onClick={() => {
+                  const err = validateStep(step);
+                  if (item.step > step && err) {
+                    setValidationError(err);
+                    return;
+                  }
+                  setValidationError(null);
+                  setStep(item.step);
+                }}
+                className={`rounded-lg px-3 py-2 text-left border transition-colors cursor-pointer ${
+                  active
+                    ? 'border-[#2962B2] bg-[#DCE9FF]/60 dark:bg-[#1A335C] text-[#0A2454] dark:text-[#DCE9FF]'
+                    : completed
+                    ? 'border-[#6B9E2E]/40 bg-[#E1F3C6]/50 dark:bg-[#243812] text-[#1F3806] dark:text-[#E1F3C6]'
+                    : 'border-transparent text-[#4B5669] dark:text-[#9AA7BC] hover:bg-white dark:hover:bg-[#19202C]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold whitespace-nowrap">{item.title}</span>
+                  {completed && <Check className="w-3.5 h-3.5 shrink-0" />}
+                </div>
+                <p className="text-[11px] opacity-80 truncate">{item.subtitle}</p>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Form Body */}
+        <div className="p-6 overflow-y-auto flex-1 space-y-5">
+          {validationError && (
+            <div className="rounded-lg border border-[#D32F2F]/40 bg-[#FFE0DF] dark:bg-[#441618] px-4 py-2.5 text-sm font-medium text-[#B71C1C] dark:text-[#FF9494]">
+              {validationError}
+            </div>
+          )}
+
+          {/* Cross-Center Duplicate Warning */}
+          {duplicateMatches.length > 0 && (
+            <div className="rounded-lg border border-[#E05D3C]/50 bg-[#FFF0D1] dark:bg-[#3D2B0D] px-4 py-3 flex items-start gap-3">
+              <AlertTriangle className="w-4 h-4 text-[#9C5900] dark:text-[#FFCA6B] shrink-0 mt-0.5" />
+              <div className="text-xs text-[#9C5900] dark:text-[#FFCA6B]">
+                <p className="font-bold">Possible Duplicate Child Detected Across Centers</p>
+                <p className="mt-0.5">
+                  A child with the same First Name, Last Name, and Date of Birth already exists in{' '}
+                  <strong>{duplicateMatches.map((m) => `${m.centerName} (${m.existingChild.childCode})`).join(', ')}</strong>.
+                  Verify before saving to avoid double counting.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 1 — CHILD PROFILE */}
+          {step === 1 && (
+            <div className="space-y-5">
+              {/* Live Intake Format Preview */}
+              <div className="rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-medium text-[#4B5669] dark:text-[#9AA7BC]">
+                    Intake format (FIRST, MIDDLE, LAST):
+                  </span>{' '}
+                  <span className="text-sm font-bold text-[#2962B2] dark:text-[#8FB8FF] ml-1">
+                    {childPreview || '—'}
+                  </span>
+                </div>
+                {exactAgeDays !== null && (
+                  <span className="text-xs font-mono-num text-[#141923] dark:text-[#EDF2FA]">
+                    Exact Age: <strong>{exactAgeDays} days</strong> ({formatAgeHuman(exactAgeDays)})
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div>
+                  <label className={labelCls}>First Name *</label>
+                  <input
+                    type="text"
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    className={inputCls}
+                    placeholder="e.g., Juan"
+                    autoFocus
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-semibold text-[#4B5669] dark:text-[#9AA7BC]">
+                      Middle Name {!noMiddleName && '*'}
+                    </label>
+                    <label className="inline-flex items-center gap-1 text-[11px] text-[#4B5669] dark:text-[#9AA7BC] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={noMiddleName}
+                        onChange={(e) => {
+                          setNoMiddleName(e.target.checked);
+                          if (e.target.checked) setMiddleName('');
+                        }}
+                        className="accent-[#2962B2]"
+                      />
+                      No Middle Name
+                    </label>
+                  </div>
+                  <input
+                    type="text"
+                    value={middleName}
+                    disabled={noMiddleName}
+                    onChange={(e) => setMiddleName(e.target.value)}
+                    className={`${inputCls} disabled:opacity-50`}
+                    placeholder={noMiddleName ? 'Not applicable' : 'Full middle name (no initials)'}
+                  />
+                  {childMiddleErr && (
+                    <p className="mt-1 text-[11px] font-medium text-[#D32F2F] dark:text-[#FF9494]">
+                      {childMiddleErr}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label className={labelCls}>Last Name *</label>
+                  <input
+                    type="text"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    className={inputCls}
+                    placeholder="e.g., Dela Cruz"
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>Extension Name</label>
+                  <select
+                    value={extensionName}
+                    onChange={(e) => setExtensionName(e.target.value)}
+                    className={inputCls}
+                  >
+                    {EXTENSION_NAMES.map((ext) => (
+                      <option key={ext || 'none'} value={ext}>
+                        {ext || 'None'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className={labelCls}>Sex *</label>
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-lg bg-[#F2F5FA] dark:bg-[#11161F] border border-[#CBD5E4] dark:border-[#2D394D]">
+                    {(['M', 'F'] as Sex[]).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setSex(s)}
+                        className={`py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                          sex === s
+                            ? 'bg-[#2962B2] text-white'
+                            : 'text-[#4B5669] dark:text-[#9AA7BC]'
+                        }`}
+                      >
+                        {s === 'M' ? 'Male (M)' : 'Female (F)'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className={labelCls}>Date of Birth *</label>
+                  <input
+                    type="date"
+                    value={dob}
+                    onChange={(e) => setDob(e.target.value)}
+                    className={`${inputCls} font-mono-num`}
+                  />
+                  {dob && (
+                    <p className="mt-1 text-[11px] font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">
+                      Sheet format: {formatDswdDate(dob)}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className={labelCls}>Child PSN / PhilSys Number</label>
+                  <input
+                    type="text"
+                    value={childPsn}
+                    onChange={(e) => setChildPsn(e.target.value)}
+                    className={`${inputCls} font-mono-num`}
+                    placeholder="XXXX-XXXX-XXXX-XXXX"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelCls}>Beneficiary Type (Dedicated Roster List) *</label>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { id: 'ORIGINAL', label: 'Original' },
+                        { id: 'ADDITIONAL', label: 'Additional' },
+                        { id: 'REPLACEMENT', label: 'Replacement' },
+                        { id: 'DROP_OUT', label: 'Drop Out' },
+                      ] as { id: BeneficiaryType; label: string }[]
+                    ).map((bt) => (
+                      <button
+                        key={bt.id}
+                        type="button"
+                        onClick={() => setBeneficiaryType(bt.id)}
+                        className={`px-2.5 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                          beneficiaryType === bt.id
+                            ? bt.id === 'DROP_OUT'
+                              ? 'border-[#D32F2F] bg-[#FFE0DF] text-[#B71C1C] dark:bg-[#441618] dark:text-[#FF9494]'
+                              : bt.id === 'ADDITIONAL'
+                              ? 'border-[#6B9E2E] bg-[#E1F3C6] text-[#1F3806] dark:bg-[#243812] dark:text-[#E1F3C6]'
+                              : bt.id === 'REPLACEMENT'
+                              ? 'border-[#E05D3C] bg-[#FFE0D6] text-[#4A1506] dark:bg-[#4E2216] dark:text-[#FFE0D6]'
+                              : 'border-[#2962B2] bg-[#DCE9FF] text-[#0A2454] dark:bg-[#1A335C] dark:text-[#DCE9FF]'
+                            : 'border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#9AA7BC]'
+                        }`}
+                      >
+                        {bt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className={labelCls}>Disability Type</label>
+                  <select
+                    value={disabilityType}
+                    onChange={(e) => setDisabilityType(e.target.value)}
+                    className={inputCls}
+                  >
+                    {DISABILITY_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <label className="flex items-center justify-between rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-4 py-2.5 cursor-pointer">
+                  <span className="text-sm font-medium text-[#141923] dark:text-[#EDF2FA]">
+                    Child of Solo Parent
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={childOfSoloParent}
+                    onChange={(e) => setChildOfSoloParent(e.target.checked)}
+                    className="w-4 h-4 accent-[#2962B2]"
+                  />
+                </label>
+                <label className="flex items-center justify-between rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-4 py-2.5 cursor-pointer">
+                  <span className="text-sm font-medium text-[#141923] dark:text-[#EDF2FA]">
+                    Monitored under EO 70
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={monitoredEo70}
+                    onChange={(e) => setMonitoredEo70(e.target.checked)}
+                    className="w-4 h-4 accent-[#2962B2]"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 2 — HEALTH, NUTRITION & MEAL SERVICES */}
+          {step === 2 && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelCls}>Provided Meal Type</label>
+                  <select
+                    value={mealType}
+                    onChange={(e) => setMealType(e.target.value)}
+                    className={inputCls}
+                  >
+                    {MEAL_TYPE_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className={labelCls}>Food Intolerance / Allergy</label>
+                  <input
+                    type="text"
+                    value={foodAllergy}
+                    onChange={(e) => setFoodAllergy(e.target.value)}
+                    className={inputCls}
+                    placeholder="None (or specify e.g., Peanuts, Seafood, Lactose)"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className={labelCls}>Other Medical Conditions</label>
+                <input
+                  type="text"
+                  value={otherMedicalConditions}
+                  onChange={(e) => setOtherMedicalConditions(e.target.value)}
+                  className={inputCls}
+                  placeholder="None (or specify e.g., Asthma, Congenital condition)"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="flex items-center justify-between rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-4 py-3 cursor-pointer">
+                  <span className="text-sm font-medium text-[#141923] dark:text-[#EDF2FA]">Dewormed</span>
+                  <input
+                    type="checkbox"
+                    checked={dewormed}
+                    onChange={(e) => setDewormed(e.target.checked)}
+                    className="w-4 h-4 accent-[#6B9E2E]"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-4 py-3 cursor-pointer">
+                  <span className="text-sm font-medium text-[#141923] dark:text-[#EDF2FA]">
+                    Provided Vitamin A
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={vitaminA}
+                    onChange={(e) => setVitaminA(e.target.checked)}
+                    className="w-4 h-4 accent-[#6B9E2E]"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-4 py-3 cursor-pointer">
+                  <span className="text-sm font-medium text-[#141923] dark:text-[#EDF2FA]">
+                    Referred for Social Services
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={referredSocialServices}
+                    onChange={(e) => setReferredSocialServices(e.target.checked)}
+                    className="w-4 h-4 accent-[#E05D3C]"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 3 — PARENT / GUARDIAN & PES */}
+          {step === 3 && (
+            <div className="space-y-5">
+              <div className="rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] px-4 py-3">
+                <span className="text-xs font-medium text-[#4B5669] dark:text-[#9AA7BC]">
+                  Parent Intake format (FIRST, MIDDLE, LAST):
+                </span>{' '}
+                <span className="text-sm font-bold text-[#2962B2] dark:text-[#8FB8FF] ml-1">
+                  {parentPreview || '—'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div>
+                  <label className={labelCls}>Parent / Guardian First Name</label>
+                  <input
+                    type="text"
+                    value={parentFirstName}
+                    onChange={(e) => setParentFirstName(e.target.value)}
+                    className={inputCls}
+                    placeholder="First name"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-semibold text-[#4B5669] dark:text-[#9AA7BC]">
+                      Parent Middle Name
+                    </label>
+                    <label className="inline-flex items-center gap-1 text-[11px] text-[#4B5669] dark:text-[#9AA7BC] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={parentNoMiddleName}
+                        onChange={(e) => {
+                          setParentNoMiddleName(e.target.checked);
+                          if (e.target.checked) setParentMiddleName('');
+                        }}
+                        className="accent-[#2962B2]"
+                      />
+                      No Middle Name
+                    </label>
+                  </div>
+                  <input
+                    type="text"
+                    value={parentMiddleName}
+                    disabled={parentNoMiddleName}
+                    onChange={(e) => setParentMiddleName(e.target.value)}
+                    className={`${inputCls} disabled:opacity-50`}
+                    placeholder={parentNoMiddleName ? 'Not applicable' : 'Full middle name'}
+                  />
+                  {parentMiddleErr && (
+                    <p className="mt-1 text-[11px] font-medium text-[#D32F2F] dark:text-[#FF9494]">
+                      {parentMiddleErr}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className={labelCls}>Parent Last Name</label>
+                  <input
+                    type="text"
+                    value={parentLastName}
+                    onChange={(e) => setParentLastName(e.target.value)}
+                    className={inputCls}
+                    placeholder="Last name"
+                  />
+                </div>
+
+                <div>
+                  <label className={labelCls}>Extension Name</label>
+                  <select
+                    value={parentExtensionName}
+                    onChange={(e) => setParentExtensionName(e.target.value)}
+                    className={inputCls}
+                  >
+                    {EXTENSION_NAMES.map((ext) => (
+                      <option key={ext || 'none'} value={ext}>
+                        {ext || 'None'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className={labelCls}>Parent Sex</label>
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-lg bg-[#F2F5FA] dark:bg-[#11161F] border border-[#CBD5E4] dark:border-[#2D394D]">
+                    {(['F', 'M'] as Sex[]).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setParentSex(s)}
+                        className={`py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                          parentSex === s
+                            ? 'bg-[#2962B2] text-white'
+                            : 'text-[#4B5669] dark:text-[#9AA7BC]'
+                        }`}
+                      >
+                        {s === 'M' ? 'Male (M)' : 'Female (F)'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className={labelCls}>Parent PSN / PhilSys Number</label>
+                  <input
+                    type="text"
+                    value={parentPsn}
+                    onChange={(e) => setParentPsn(e.target.value)}
+                    className={`${inputCls} font-mono-num`}
+                    placeholder="XXXX-XXXX-XXXX-XXXX"
+                  />
+                </div>
+
+                <div>
+                  <label className={labelCls}>Pantawid (4Ps) Household No.</label>
+                  <input
+                    type="text"
+                    value={pantawidHouseholdNo}
+                    onChange={(e) => setPantawidHouseholdNo(e.target.value)}
+                    className={`${inputCls} font-mono-num`}
+                    placeholder="Leave blank if non-4Ps"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelCls}>Source of Income</label>
+                  <input
+                    type="text"
+                    list="income-source-list"
+                    value={sourceOfIncome}
+                    onChange={(e) => setSourceOfIncome(e.target.value)}
+                    className={inputCls}
+                    placeholder="Select or type source of income..."
+                  />
+                  <datalist id="income-source-list">
+                    {INCOME_SOURCE_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className={labelCls}>IP Affiliation</label>
+                  <select
+                    value={ipAffiliation}
+                    onChange={(e) => setIpAffiliation(e.target.value)}
+                    className={inputCls}
+                  >
+                    {IP_AFFILIATION_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="flex items-center justify-between rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-4 py-2.5 cursor-pointer">
+                  <span className="text-sm font-medium text-[#141923] dark:text-[#EDF2FA]">
+                    Parent with Disability
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={parentWithDisability}
+                    onChange={(e) => setParentWithDisability(e.target.checked)}
+                    className="w-4 h-4 accent-[#2962B2]"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-4 py-2.5 cursor-pointer">
+                  <span className="text-sm font-medium text-[#141923] dark:text-[#EDF2FA]">
+                    Previously Attended PES
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={attendedPes}
+                    onChange={(e) => setAttendedPes(e.target.checked)}
+                    className="w-4 h-4 accent-[#6B9E2E]"
+                  />
+                </label>
+              </div>
+
+              {/* PES Modules 1-13 Multi-Select */}
+              <div className="pt-2 border-t border-[#CBD5E4] dark:border-[#2D394D]">
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-xs font-semibold text-[#141923] dark:text-[#EDF2FA]">
+                    PES Modules Completed (1–13) · Selected: <span className="font-mono-num">{pesModules.length}</span>
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPesModules(PES_MODULES.map((m) => m.id))}
+                      className="text-xs font-medium text-[#2962B2] dark:text-[#8FB8FF] hover:underline cursor-pointer"
+                    >
+                      Select All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPesModules([])}
+                      className="text-xs font-medium text-[#4B5669] dark:text-[#9AA7BC] hover:underline cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-4 sm:grid-cols-7 lg:grid-cols-13 gap-1.5">
+                  {PES_MODULES.map((mod) => {
+                    const selected = pesModules.includes(mod.id);
+                    return (
+                      <button
+                        key={mod.id}
+                        type="button"
+                        onClick={() => togglePesModule(mod.id)}
+                        title={`Module ${mod.id}: ${mod.title}`}
+                        className={`h-9 rounded-lg border text-xs font-mono-num font-semibold transition-colors cursor-pointer ${
+                          selected
+                            ? 'border-[#6B9E2E] bg-[#E1F3C6] text-[#1F3806] dark:bg-[#243812] dark:text-[#E1F3C6]'
+                            : 'border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735]'
+                        }`}
+                      >
+                        {mod.id}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 4 — NUTRITIONAL STATUS (3 STAGES ONLY) */}
+          {step === 4 && (
+            <div className="space-y-4">
+              {renderStageCard(
+                '1. Baseline (Upon Entry)',
+                'Initial anthropometric weighing prior to feeding start',
+                baseline,
+                setBaseline,
+                evalBaseline,
+                false
+              )}
+              {renderStageCard(
+                '2. Midline (90 Days)',
+                'Mid-cycle weighing at Day 90 of Supplementary Feeding',
+                midline90,
+                setMidline90,
+                evalMidline,
+                true
+              )}
+              {renderStageCard(
+                '3. Endline (180 Days)',
+                'Final exit weighing at Day 180 of Supplementary Feeding',
+                endline180,
+                setEndline180,
+                evalEndline,
+                true
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Footer Controls */}
+        <div className="px-6 py-4 border-t border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] flex items-center justify-between gap-3 shrink-0 rounded-b-xl">
+          <button
+            type="button"
+            onClick={() => {
+              if (step > 1) {
+                setValidationError(null);
+                setStep((step - 1) as 1 | 2 | 3 | 4);
+              } else {
+                onClose();
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-4 py-2 text-sm font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            {step > 1 ? 'Previous Step' : 'Cancel'}
+          </button>
+
+          <div className="flex items-center gap-2.5">
+            {isEditing && step < 4 && (
+              <button
+                type="button"
+                onClick={() => void handleFinalSave()}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#2962B2] text-[#2962B2] dark:border-[#8FB8FF] dark:text-[#8FB8FF] px-4 py-2 text-sm font-semibold hover:bg-[#DCE9FF]/50 dark:hover:bg-[#1A335C] cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                Save Now
+              </button>
+            )}
+
+            {step < 4 ? (
+              <button
+                type="button"
+                onClick={handleNext}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-5 py-2 text-sm font-semibold text-white hover:bg-[#215195] transition-colors cursor-pointer"
+              >
+                Next Step
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleFinalSave()}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#6B9E2E] px-5 py-2 text-sm font-semibold text-white hover:bg-[#5A8726] disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                {saving ? 'Saving Record...' : isEditing ? 'Save Changes' : 'Save Child Record'}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

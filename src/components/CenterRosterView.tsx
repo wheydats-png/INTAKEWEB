@@ -1,0 +1,593 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  ClipboardCheck,
+  Edit3,
+  FileSpreadsheet,
+  MoreHorizontal,
+  Plus,
+  Printer,
+  QrCode,
+  Scale,
+  Search,
+  Trash2,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { BeneficiaryType, Center, ChildRecord } from '../types/bnis';
+import {
+  auditCenterCompleteness,
+  beneficiaryTypeLabel,
+  calculateAgeInDays,
+  formatChildIntakeName,
+  formatDswdDate,
+  formatParentIntakeName,
+  sortBeneficiariesOfficial,
+} from '../utils/formatters';
+import { evaluateChildWho, whoSeverityClasses } from '../utils/whoGrowth';
+
+type RosterTab = BeneficiaryType | 'ALL';
+type NsFilter = 'ALL' | 'AT_RISK' | 'MISSING_BASELINE' | 'PENDING_MIDLINE' | 'PENDING_ENDLINE';
+
+interface CenterRosterViewProps {
+  center: Center;
+  childrenRecords: ChildRecord[];
+  onBack: () => void;
+  onEditCenter: () => void;
+  onNewChild: (defaultType: BeneficiaryType) => void;
+  onEditChild: (child: ChildRecord, step?: 1 | 2 | 3 | 4) => void;
+  onAddSibling: (templateChild: ChildRecord) => void;
+  onChangeStatus: (child: ChildRecord, nextType: BeneficiaryType) => Promise<void>;
+  onDeleteChild: (child: ChildRecord) => void;
+  onOpenBatchWeighing: () => void;
+  onOpenBnisTracker: () => void;
+  onOpenAudit: () => void;
+  onOpenQrScanner: () => void;
+  onQuickPrintList: (listType: BeneficiaryType) => void;
+  onOpenDocumentStudio: () => void;
+}
+
+export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
+  center,
+  childrenRecords,
+  onBack,
+  onEditCenter,
+  onNewChild,
+  onEditChild,
+  onAddSibling,
+  onChangeStatus,
+  onDeleteChild,
+  onOpenBatchWeighing,
+  onOpenBnisTracker,
+  onOpenAudit,
+  onOpenQrScanner,
+  onQuickPrintList,
+  onOpenDocumentStudio,
+}) => {
+  const [activeTab, setActiveTab] = useState<RosterTab>('ORIGINAL');
+  const [search, setSearch] = useState('');
+  const [nsFilter, setNsFilter] = useState<NsFilter>('ALL');
+  const [openStatusMenuId, setOpenStatusMenuId] = useState<string | null>(null);
+
+  const counts = useMemo(() => {
+    const c = { ORIGINAL: 0, ADDITIONAL: 0, REPLACEMENT: 0, DROP_OUT: 0, ALL: childrenRecords.length };
+    for (const ch of childrenRecords) {
+      c[ch.beneficiaryType]++;
+    }
+    return c;
+  }, [childrenRecords]);
+
+  const auditCount = useMemo(() => auditCenterCompleteness(childrenRecords).length, [childrenRecords]);
+
+  const displayedRows = useMemo(() => {
+    const byTab =
+      activeTab === 'ALL'
+        ? childrenRecords
+        : childrenRecords.filter((c) => c.beneficiaryType === activeTab);
+
+    const sorted = sortBeneficiariesOfficial(byTab);
+    const q = search.trim().toLowerCase();
+
+    return sorted
+      .map((child, idx) => ({
+        seq: idx + 1,
+        child,
+        who: evaluateChildWho(child),
+      }))
+      .filter(({ seq, child, who }) => {
+        // NS Filter
+        if (nsFilter === 'AT_RISK' && !who.isAtRisk) return false;
+        if (
+          nsFilter === 'MISSING_BASELINE' &&
+          child.baseline.weightKg !== null &&
+          child.baseline.heightCm !== null
+        ) {
+          return false;
+        }
+        if (
+          nsFilter === 'PENDING_MIDLINE' &&
+          child.midline90.weightKg !== null &&
+          child.midline90.heightCm !== null
+        ) {
+          return false;
+        }
+        if (
+          nsFilter === 'PENDING_ENDLINE' &&
+          child.endline180.weightKg !== null &&
+          child.endline180.heightCm !== null
+        ) {
+          return false;
+        }
+
+        if (!q) return true;
+        return (
+          formatChildIntakeName(child).toLowerCase().includes(q) ||
+          formatParentIntakeName(child).toLowerCase().includes(q) ||
+          child.childPsn.toLowerCase().includes(q) ||
+          child.pantawidHouseholdNo.toLowerCase().includes(q) ||
+          child.childCode.toLowerCase().includes(q) ||
+          String(seq) === q
+        );
+      });
+  }, [childrenRecords, activeTab, search, nsFilter]);
+
+  const activePrintTarget: BeneficiaryType = activeTab === 'ALL' ? 'ORIGINAL' : activeTab;
+
+  return (
+    <div className="space-y-4">
+      {/* Compact Center Header */}
+      <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-5 py-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            className="mt-0.5 p-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] shrink-0 cursor-pointer"
+            title="Back to Centers Dashboard"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-base font-bold text-[#141923] dark:text-[#EDF2FA] truncate">
+                {center.facilityName}
+              </h2>
+              <span className="text-xs font-semibold text-[#2962B2] dark:text-[#8FB8FF]">
+                {center.category}
+              </span>
+              <span className="text-xs font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">
+                · {center.cycleYear}
+              </span>
+              <button
+                type="button"
+                onClick={onEditCenter}
+                className="text-xs font-medium text-[#2962B2] dark:text-[#8FB8FF] hover:underline cursor-pointer"
+              >
+                Edit Header
+              </button>
+            </div>
+            <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] truncate mt-0.5">
+              {center.cityMunicipality}, {center.province} · {center.locationBarangay} · CDW: {center.cdwName}
+            </p>
+          </div>
+        </div>
+
+        {/* Direct Center Actions */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNewChild('ORIGINAL')}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#215195] whitespace-nowrap cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            New Child
+          </button>
+          <button
+            type="button"
+            onClick={() => onNewChild('ADDITIONAL')}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#6B9E2E] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#5A8726] whitespace-nowrap cursor-pointer"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            + Additional
+          </button>
+          <button
+            type="button"
+            onClick={() => onQuickPrintList(activePrintTarget)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#1F2735] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] whitespace-nowrap cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
+            Print {beneficiaryTypeLabel(activePrintTarget)}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenDocumentStudio}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#1F2735] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] whitespace-nowrap cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B]" />
+            Document Studio
+          </button>
+        </div>
+      </div>
+
+      {/* Pinned Compact Status Tabs + Tool Strip */}
+      <div className="sticky top-0 z-20 rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-4 py-3 space-y-3 shadow-xs">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          {/* 4 Dedicated Lists + All Lists Tab Bar */}
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+            {(
+              [
+                { id: 'ORIGINAL', label: 'Original', count: counts.ORIGINAL },
+                { id: 'ADDITIONAL', label: 'Additional', count: counts.ADDITIONAL },
+                { id: 'REPLACEMENT', label: 'Replacement', count: counts.REPLACEMENT },
+                { id: 'DROP_OUT', label: 'Drop Out', count: counts.DROP_OUT },
+                { id: 'ALL', label: 'All Lists', count: counts.ALL },
+              ] as { id: RosterTab; label: string; count: number }[]
+            ).map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? tab.id === 'DROP_OUT'
+                        ? 'bg-[#D32F2F] text-white'
+                        : tab.id === 'ADDITIONAL'
+                        ? 'bg-[#6B9E2E] text-white'
+                        : tab.id === 'REPLACEMENT'
+                        ? 'bg-[#E05D3C] text-white'
+                        : 'bg-[#2962B2] text-white'
+                      : 'text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span className="font-mono-num opacity-90">({tab.count})</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Roster Utility Tools */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={onOpenBatchWeighing}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-2.5 py-1.5 text-xs font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Scale className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
+              Batch Weighing
+            </button>
+            <button
+              type="button"
+              onClick={onOpenBnisTracker}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-2.5 py-1.5 text-xs font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ClipboardCheck className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B]" />
+              BNIS Tracker
+            </button>
+            <button
+              type="button"
+              onClick={onOpenAudit}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-2.5 py-1.5 text-xs font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <AlertTriangle
+                className={`w-3.5 h-3.5 ${
+                  auditCount > 0 ? 'text-[#E05D3C]' : 'text-[#6B9E2E]'
+                }`}
+              />
+              Audit ({auditCount})
+            </button>
+            <button
+              type="button"
+              onClick={onOpenQrScanner}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-2.5 py-1.5 text-xs font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <QrCode className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
+              QR Scan
+            </button>
+          </div>
+        </div>
+
+        {/* Search & Nutritional Status Filters */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-[#CBD5E4]/60 dark:border-[#2D394D]/70">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-3.5 h-3.5 text-[#4B5669] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search child, parent, PSN, 4Ps #, code, or #seq..."
+              className="w-full rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] pl-8 pr-3 py-1.5 text-xs text-[#141923] dark:text-[#EDF2FA] focus:border-[#2962B2] focus:outline-none"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto">
+            {(
+              [
+                { id: 'ALL', label: 'All NS' },
+                { id: 'AT_RISK', label: 'At-Risk NS' },
+                { id: 'MISSING_BASELINE', label: 'Missing Baseline' },
+                { id: 'PENDING_MIDLINE', label: 'Pending Midline (90d)' },
+                { id: 'PENDING_ENDLINE', label: 'Pending Endline (180d)' },
+              ] as { id: NsFilter; label: string }[]
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setNsFilter(f.id)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  nsFilter === f.id
+                    ? 'bg-[#DCE9FF] text-[#0A2454] dark:bg-[#1A335C] dark:text-[#DCE9FF] font-semibold'
+                    : 'text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735]'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* High-Density Official Roster Table */}
+      <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] overflow-x-auto">
+        <table className="w-full text-left border-collapse min-w-[1040px]">
+          <thead>
+            <tr className="border-b border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] text-[11px] font-semibold text-[#4B5669] dark:text-[#9AA7BC]">
+              <th className="py-2.5 px-3 w-12">#</th>
+              <th className="py-2.5 px-3">Child Full Name (FIRST, MIDDLE, LAST)</th>
+              <th className="py-2.5 px-2 w-12">Sex</th>
+              <th className="py-2.5 px-2 w-36">DOB / Age (Days)</th>
+              <th className="py-2.5 px-2">Parent / 4Ps / PSN</th>
+              <th className="py-2.5 px-2 w-36">Latest Anthropometry</th>
+              <th className="py-2.5 px-2 w-48">WHO NS (WFA · HFA · WFH)</th>
+              <th className="py-2.5 px-3 text-right w-44">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#CBD5E4]/60 dark:divide-[#2D394D]/70 text-xs">
+            {displayedRows.map(({ seq, child, who }) => {
+              const ageDays = calculateAgeInDays(child.dob, child.baseline.date);
+              const latestEntry =
+                who.latestStage === 'endline180'
+                  ? child.endline180
+                  : who.latestStage === 'midline90'
+                  ? child.midline90
+                  : child.baseline;
+              const stageTag =
+                who.latestStage === 'endline180'
+                  ? '180d'
+                  : who.latestStage === 'midline90'
+                  ? '90d'
+                  : who.latestStage === 'baseline'
+                  ? 'Base'
+                  : 'None';
+
+              return (
+                <tr
+                  key={child.id}
+                  className="hover:bg-[#F8FAFD] dark:hover:bg-[#1F2735]/60 transition-colors"
+                >
+                  <td className="py-2.5 px-3 font-mono-num text-[#4B5669] dark:text-[#9AA7BC] font-medium">
+                    {seq}
+                  </td>
+
+                  <td className="py-2.5 px-3">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onEditChild(child, 1)}
+                        className="font-bold text-[#141923] dark:text-[#EDF2FA] hover:text-[#2962B2] dark:hover:text-[#8FB8FF] text-left cursor-pointer"
+                      >
+                        {formatChildIntakeName(child)}
+                      </button>
+                      {child.bnisEncoded && (
+                        <CheckCircle2
+                          className="w-3.5 h-3.5 text-[#6B9E2E] shrink-0"
+                          aria-label="BNIS Encoded"
+                        />
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#4B5669] dark:text-[#9AA7BC] font-mono-num">
+                      <span>{child.childCode}</span>
+                      {activeTab === 'ALL' && (
+                        <>
+                          <span>·</span>
+                          <span className="font-sans font-medium">{beneficiaryTypeLabel(child.beneficiaryType)}</span>
+                        </>
+                      )}
+                      {child.childPsn && (
+                        <>
+                          <span>·</span>
+                          <span>PSN {child.childPsn}</span>
+                        </>
+                      )}
+                    </div>
+                  </td>
+
+                  <td className="py-2.5 px-2 font-mono-num font-bold text-[#141923] dark:text-[#EDF2FA]">
+                    {child.sex}
+                  </td>
+
+                  <td className="py-2.5 px-2 font-mono-num">
+                    <div className="text-[#141923] dark:text-[#EDF2FA]">{formatDswdDate(child.dob) || '—'}</div>
+                    <div className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC]">
+                      {ageDays !== null ? `${ageDays} days` : 'No DOB'}
+                    </div>
+                  </td>
+
+                  <td className="py-2.5 px-2">
+                    <div className="text-[#141923] dark:text-[#EDF2FA] truncate max-w-[200px]">
+                      {formatParentIntakeName(child) || '—'}
+                    </div>
+                    <div className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC] font-mono-num truncate max-w-[200px]">
+                      {child.pantawidHouseholdNo ? `4Ps: ${child.pantawidHouseholdNo}` : child.sourceOfIncome || 'No 4Ps'}
+                    </div>
+                  </td>
+
+                  <td className="py-2.5 px-2 font-mono-num">
+                    {latestEntry.weightKg || latestEntry.heightCm ? (
+                      <>
+                        <div className="font-semibold text-[#141923] dark:text-[#EDF2FA]">
+                          {latestEntry.weightKg ?? '—'} kg · {latestEntry.heightCm ?? '—'} cm
+                        </div>
+                        <div className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC]">
+                          Stage: {stageTag}
+                        </div>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onEditChild(child, 4)}
+                        className="text-[#E05D3C] dark:text-[#FFA58C] font-sans font-semibold hover:underline cursor-pointer"
+                      >
+                        + Add Weighing
+                      </button>
+                    )}
+                  </td>
+
+                  <td className="py-2.5 px-2">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {[
+                        { k: 'WFA', r: who.latestEvaluation.wfa },
+                        { k: 'HFA', r: who.latestEvaluation.hfa },
+                        { k: 'WFH', r: who.latestEvaluation.wfh },
+                      ].map((m) => (
+                        <span
+                          key={m.k}
+                          className={`rounded px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap ${whoSeverityClasses(
+                            m.r.severity
+                          )}`}
+                          title={`${m.k}: ${m.r.label}`}
+                        >
+                          {m.k}:{m.r.shortLabel}
+                        </span>
+                      ))}
+                    </div>
+                  </td>
+
+                  <td className="py-2.5 px-3 text-right">
+                    <div className="inline-flex items-center gap-1 relative">
+                      <button
+                        type="button"
+                        onClick={() => onEditChild(child, 4)}
+                        className="p-1.5 rounded-md text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#2962B2] hover:bg-[#DCE9FF]/50 dark:hover:bg-[#1A335C] cursor-pointer"
+                        title="Weighing & WHO status (Step 4)"
+                      >
+                        <Scale className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onAddSibling(child)}
+                        className="p-1.5 rounded-md text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#6B9E2E] hover:bg-[#E1F3C6]/50 dark:hover:bg-[#243812] cursor-pointer"
+                        title="Add Sibling (Reuse Parent & PES)"
+                      >
+                        <Users className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onEditChild(child, 1)}
+                        className="p-1.5 rounded-md text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#2962B2] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] cursor-pointer"
+                        title="Edit Child Intake"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+
+                      {/* 2-Tap Change Status Menu */}
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenStatusMenuId((prev) => (prev === child.id ? null : child.id))
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E4] dark:border-[#2D394D] px-2 py-1 text-[11px] font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] cursor-pointer"
+                          title="Change Beneficiary List Status (2-Tap Move)"
+                        >
+                          <MoreHorizontal className="w-3.5 h-3.5" />
+                          Status
+                        </button>
+
+                        {openStatusMenuId === child.id && (
+                          <div className="absolute right-0 mt-1 w-44 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] shadow-xl z-30 py-1 text-left">
+                            <p className="px-3 py-1 text-[10px] font-semibold text-[#4B5669] dark:text-[#9AA7BC] border-b border-[#CBD5E4]/60 dark:border-[#2D394D]">
+                              Move Child Immediately To:
+                            </p>
+                            {(
+                              [
+                                { id: 'ORIGINAL', label: 'Original List' },
+                                { id: 'ADDITIONAL', label: 'Additional List' },
+                                { id: 'REPLACEMENT', label: 'Replacement List' },
+                                { id: 'DROP_OUT', label: 'Drop Out List' },
+                              ] as { id: BeneficiaryType; label: string }[]
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  setOpenStatusMenuId(null);
+                                  if (opt.id !== child.beneficiaryType) {
+                                    void onChangeStatus(child, opt.id);
+                                  }
+                                }}
+                                className={`w-full px-3 py-1.5 text-xs text-left hover:bg-[#DCE9FF]/50 dark:hover:bg-[#1A335C] flex items-center justify-between cursor-pointer ${
+                                  child.beneficiaryType === opt.id
+                                    ? 'font-bold text-[#2962B2] dark:text-[#8FB8FF]'
+                                    : 'text-[#141923] dark:text-[#EDF2FA]'
+                                }`}
+                              >
+                                <span>{opt.label}</span>
+                                {child.beneficiaryType === opt.id && <span>✓</span>}
+                              </button>
+                            ))}
+                            <div className="border-t border-[#CBD5E4]/60 dark:border-[#2D394D] mt-1 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenStatusMenuId(null);
+                                  onDeleteChild(child);
+                                }}
+                                className="w-full px-3 py-1.5 text-xs text-left text-[#D32F2F] dark:text-[#FF9494] hover:bg-[#FFE0DF]/60 dark:hover:bg-[#441618] flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Delete Record
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+
+            {displayedRows.length === 0 && (
+              <tr>
+                <td colSpan={8} className="py-12 text-center">
+                  <p className="text-sm font-semibold text-[#141923] dark:text-[#EDF2FA]">
+                    No beneficiaries in {activeTab === 'ALL' ? 'this center' : `the ${beneficiaryTypeLabel(activeTab)} list`}
+                  </p>
+                  <p className="mt-1 text-xs text-[#4B5669] dark:text-[#9AA7BC]">
+                    {search || nsFilter !== 'ALL'
+                      ? 'Try clearing your search or nutritional status filter.'
+                      : 'Encode a child record using the guided 4-step intake wizard.'}
+                  </p>
+                  {!search && nsFilter === 'ALL' && (
+                    <button
+                      type="button"
+                      onClick={() => onNewChild(activeTab === 'ALL' ? 'ORIGINAL' : activeTab)}
+                      className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#215195] cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Encode First {activeTab === 'ALL' ? 'Child' : beneficiaryTypeLabel(activeTab)} Beneficiary
+                    </button>
+                  )}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};

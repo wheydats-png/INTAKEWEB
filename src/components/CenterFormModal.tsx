@@ -1,0 +1,417 @@
+import React, { useMemo, useState } from 'react';
+import { ChevronDown, Search, X } from 'lucide-react';
+import { REGION_12_LGUS, REGION_12_PROVINCES, findProvinceForLgu } from '../data/region12Lgus';
+import { Center, FacilityCategory } from '../types/bnis';
+import { generateId, todayIsoDate } from '../utils/formatters';
+
+interface CenterFormModalProps {
+  initialCenter?: Center | null;
+  onSave: (center: Center) => Promise<void> | void;
+  onClose: () => void;
+}
+
+export const CenterFormModal: React.FC<CenterFormModalProps> = ({
+  initialCenter,
+  onSave,
+  onClose,
+}) => {
+  const [cycleYear, setCycleYear] = useState(initialCenter?.cycleYear || 'CY 2026');
+  const [cityMunicipality, setCityMunicipality] = useState(initialCenter?.cityMunicipality || '');
+  const [province, setProvince] = useState(initialCenter?.province || '');
+  const [facilityName, setFacilityName] = useState(initialCenter?.facilityName || '');
+  const [locationBarangay, setLocationBarangay] = useState(initialCenter?.locationBarangay || '');
+  const [cdwName, setCdwName] = useState(initialCenter?.cdwName || '');
+  const [category, setCategory] = useState<FacilityCategory>(initialCenter?.category || 'CDC');
+  const [ppanPriority, setPpanPriority] = useState(initialCenter?.ppanPriority ?? false);
+  const [communityGarden, setCommunityGarden] = useState(initialCenter?.communityGarden ?? false);
+  const [washFacility, setWashFacility] = useState(initialCenter?.washFacility ?? true);
+
+  const [preparedByName, setPreparedByName] = useState(initialCenter?.preparedByName || '');
+  const [preparedByDate, setPreparedByDate] = useState(initialCenter?.preparedByDate || todayIsoDate());
+  const [notedByName, setNotedByName] = useState(initialCenter?.notedByName || '');
+  const [notedByDate, setNotedByDate] = useState(initialCenter?.notedByDate || '');
+  const [approvedByName, setApprovedByName] = useState(initialCenter?.approvedByName || '');
+  const [approvedByDate, setApprovedByDate] = useState(initialCenter?.approvedByDate || '');
+
+  const [lguOpen, setLguOpen] = useState(false);
+  const [lguQuery, setLguQuery] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const filteredLgus = useMemo(() => {
+    const q = lguQuery.trim().toLowerCase();
+    if (!q) return REGION_12_LGUS;
+    return REGION_12_LGUS.filter(
+      (l) => l.name.toLowerCase().includes(q) || l.province.toLowerCase().includes(q)
+    );
+  }, [lguQuery]);
+
+  const handleSelectLgu = (name: string) => {
+    setCityMunicipality(name);
+    const autoProv = findProvinceForLgu(name);
+    if (autoProv) setProvince(autoProv);
+    setLguOpen(false);
+    setLguQuery('');
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cityMunicipality.trim()) {
+      setError('Please select a City / Municipality in Region XII.');
+      return;
+    }
+    if (!province.trim()) {
+      setError('Please enter or select the Province.');
+      return;
+    }
+    if (!facilityName.trim()) {
+      setError('Please enter the CDC / SNP Facility Name.');
+      return;
+    }
+    if (!locationBarangay.trim()) {
+      setError('Please enter the Barangay / Purok location.');
+      return;
+    }
+    if (!cdwName.trim()) {
+      setError('Please enter the Child Development Worker (CDW) Name.');
+      return;
+    }
+
+    setError(null);
+    setSaving(true);
+    try {
+      const now = new Date().toISOString();
+      const record: Center = {
+        id: initialCenter?.id || generateId('ctr'),
+        cycleYear: cycleYear.trim() || 'CY 2026',
+        cityMunicipality: cityMunicipality.trim(),
+        province: province.trim(),
+        facilityName: facilityName.trim(),
+        locationBarangay: locationBarangay.trim(),
+        cdwName: cdwName.trim(),
+        category,
+        ppanPriority,
+        communityGarden,
+        washFacility,
+        preparedByName: preparedByName.trim() || cdwName.trim(),
+        preparedByDate,
+        notedByName: notedByName.trim(),
+        notedByDate,
+        approvedByName: approvedByName.trim(),
+        approvedByDate,
+        createdAt: initialCenter?.createdAt || now,
+        updatedAt: now,
+      };
+      await onSave(record);
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const inputCls =
+    'w-full rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#11161F] px-3 py-2 text-sm text-[#141923] dark:text-[#EDF2FA] placeholder:text-[#4B5669]/60 focus:border-[#2962B2] dark:focus:border-[#8FB8FF] focus:outline-none';
+  const labelCls = 'block text-xs font-semibold text-[#4B5669] dark:text-[#9AA7BC] mb-1.5';
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
+      <div className="w-full max-w-3xl rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] shadow-xl my-6">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#CBD5E4] dark:border-[#2D394D]">
+          <div>
+            <h2 className="text-lg font-bold text-[#141923] dark:text-[#EDF2FA]">
+              {initialCenter ? 'Edit CDC / SNP Facility Header' : 'New CDC / SNP Center (Region XII)'}
+            </h2>
+            <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
+              Official DSWD Region XII facility profile printed on all intake sheets and summaries
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-[#4B5669] hover:bg-[#F2F5FA] dark:text-[#9AA7BC] dark:hover:bg-[#263143] cursor-pointer"
+            aria-label="Close facility form"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-6 max-h-[80vh] overflow-y-auto">
+          {error && (
+            <div className="rounded-lg border border-[#D32F2F]/30 bg-[#FFE0DF] dark:bg-[#441618] px-4 py-2.5 text-sm text-[#B71C1C] dark:text-[#FF9494]">
+              {error}
+            </div>
+          )}
+
+          {/* Location & Identification */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className={labelCls}>Cycle Year</label>
+              <input
+                type="text"
+                value={cycleYear}
+                onChange={(e) => setCycleYear(e.target.value)}
+                className={`${inputCls} font-mono-num`}
+                placeholder="CY 2026"
+                required
+              />
+            </div>
+
+            {/* Searchable 49-LGU Combobox */}
+            <div className="relative">
+              <label className={labelCls}>City / Municipality (49 Region XII LGUs) *</label>
+              <button
+                type="button"
+                onClick={() => setLguOpen((o) => !o)}
+                className={`${inputCls} flex items-center justify-between text-left cursor-pointer`}
+              >
+                <span className={cityMunicipality ? '' : 'text-[#4B5669]/60'}>
+                  {cityMunicipality || 'Select Region XII LGU...'}
+                </span>
+                <ChevronDown className="w-4 h-4 text-[#4B5669] shrink-0" />
+              </button>
+
+              {lguOpen && (
+                <div className="absolute left-0 right-0 mt-1 z-30 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] shadow-lg overflow-hidden">
+                  <div className="flex items-center gap-2 px-3 py-2 border-b border-[#CBD5E4] dark:border-[#2D394D]">
+                    <Search className="w-3.5 h-3.5 text-[#4B5669]" />
+                    <input
+                      type="text"
+                      value={lguQuery}
+                      onChange={(e) => setLguQuery(e.target.value)}
+                      placeholder="Search 49 LGUs or province..."
+                      className="w-full bg-transparent text-xs text-[#141923] dark:text-[#EDF2FA] focus:outline-none"
+                      autoFocus
+                    />
+                  </div>
+                  <div className="max-h-56 overflow-y-auto divide-y divide-[#CBD5E4]/40 dark:divide-[#2D394D]/60">
+                    {filteredLgus.map((lgu) => (
+                      <button
+                        key={`${lgu.province}-${lgu.name}`}
+                        type="button"
+                        onClick={() => handleSelectLgu(lgu.name)}
+                        className="w-full px-3 py-2 text-left hover:bg-[#DCE9FF]/50 dark:hover:bg-[#1A335C]/60 flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <span className="text-sm font-medium text-[#141923] dark:text-[#EDF2FA]">
+                          {lgu.name}
+                        </span>
+                        <span className="text-xs text-[#4B5669] dark:text-[#9AA7BC]">
+                          {lgu.province}
+                        </span>
+                      </button>
+                    ))}
+                    {filteredLgus.length === 0 && (
+                      <div className="px-3 py-4 text-xs text-center text-[#4B5669] dark:text-[#9AA7BC]">
+                        No matching Region XII LGU found.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className={labelCls}>Province (Auto-filled, Editable) *</label>
+              <input
+                type="text"
+                list="region12-provinces"
+                value={province}
+                onChange={(e) => setProvince(e.target.value)}
+                className={inputCls}
+                placeholder="e.g., South Cotabato"
+                required
+              />
+              <datalist id="region12-provinces">
+                {REGION_12_PROVINCES.map((p) => (
+                  <option key={p} value={p} />
+                ))}
+              </datalist>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className={labelCls}>CDC / SNP Facility Name *</label>
+              <input
+                type="text"
+                value={facilityName}
+                onChange={(e) => setFacilityName(e.target.value)}
+                className={inputCls}
+                placeholder="e.g., Zone III Child Development Center"
+                required
+              />
+            </div>
+
+            <div>
+              <label className={labelCls}>Location of Facility (Barangay / Purok) *</label>
+              <input
+                type="text"
+                value={locationBarangay}
+                onChange={(e) => setLocationBarangay(e.target.value)}
+                className={inputCls}
+                placeholder="e.g., Brgy. Zone III, Purok Maligaya"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className={labelCls}>Child Development Worker (CDW) Name *</label>
+              <input
+                type="text"
+                value={cdwName}
+                onChange={(e) => {
+                  setCdwName(e.target.value);
+                  if (!preparedByName) setPreparedByName(e.target.value);
+                }}
+                className={inputCls}
+                placeholder="Full name of assigned CDW / SNP Worker"
+                required
+              />
+            </div>
+
+            <div>
+              <label className={labelCls}>Facility Category</label>
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-lg bg-[#F2F5FA] dark:bg-[#11161F] border border-[#CBD5E4] dark:border-[#2D394D]">
+                {(['CDC', 'SNP'] as FacilityCategory[]).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategory(cat)}
+                    className={`py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                      category === cat
+                        ? 'bg-[#2962B2] text-white'
+                        : 'text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#141923] dark:hover:text-white'
+                    }`}
+                  >
+                    {cat === 'CDC' ? 'CDC (Child Dev. Center)' : 'SNP (Supervised Play)'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Facility Indicators */}
+          <div className="pt-2 border-t border-[#CBD5E4] dark:border-[#2D394D]">
+            <p className="text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] mb-3">
+              Facility Program Indicators
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="flex items-center gap-2.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2.5 cursor-pointer hover:bg-[#F8FAFD] dark:hover:bg-[#1F2735]">
+                <input
+                  type="checkbox"
+                  checked={ppanPriority}
+                  onChange={(e) => setPpanPriority(e.target.checked)}
+                  className="w-4 h-4 accent-[#2962B2]"
+                />
+                <span className="text-sm font-medium text-[#141923] dark:text-[#EDF2FA]">
+                  PPAN Priority Area
+                </span>
+              </label>
+
+              <label className="flex items-center gap-2.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2.5 cursor-pointer hover:bg-[#F8FAFD] dark:hover:bg-[#1F2735]">
+                <input
+                  type="checkbox"
+                  checked={communityGarden}
+                  onChange={(e) => setCommunityGarden(e.target.checked)}
+                  className="w-4 h-4 accent-[#6B9E2E]"
+                />
+                <span className="text-sm font-medium text-[#141923] dark:text-[#EDF2FA]">
+                  Community Garden Available
+                </span>
+              </label>
+
+              <label className="flex items-center gap-2.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2.5 cursor-pointer hover:bg-[#F8FAFD] dark:hover:bg-[#1F2735]">
+                <input
+                  type="checkbox"
+                  checked={washFacility}
+                  onChange={(e) => setWashFacility(e.target.checked)}
+                  className="w-4 h-4 accent-[#2962B2]"
+                />
+                <span className="text-sm font-medium text-[#141923] dark:text-[#EDF2FA]">
+                  WASH Facility Available
+                </span>
+              </label>
+            </div>
+          </div>
+
+          {/* Signatory Block */}
+          <div className="pt-2 border-t border-[#CBD5E4] dark:border-[#2D394D]">
+            <p className="text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] mb-3">
+              Official Intake Sheet Signatory Block
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-2">
+                <label className={labelCls}>Prepared By (Name)</label>
+                <input
+                  type="text"
+                  value={preparedByName}
+                  onChange={(e) => setPreparedByName(e.target.value)}
+                  className={inputCls}
+                  placeholder="CDW / SNP Worker"
+                />
+                <input
+                  type="date"
+                  value={preparedByDate}
+                  onChange={(e) => setPreparedByDate(e.target.value)}
+                  className={`${inputCls} font-mono-num`}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className={labelCls}>Noted By (C/MSWDO or Focal)</label>
+                <input
+                  type="text"
+                  value={notedByName}
+                  onChange={(e) => setNotedByName(e.target.value)}
+                  className={inputCls}
+                  placeholder="Name & designation"
+                />
+                <input
+                  type="date"
+                  value={notedByDate}
+                  onChange={(e) => setNotedByDate(e.target.value)}
+                  className={`${inputCls} font-mono-num`}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className={labelCls}>Approved By (Local Chief Exec / Head)</label>
+                <input
+                  type="text"
+                  value={approvedByName}
+                  onChange={(e) => setApprovedByName(e.target.value)}
+                  className={inputCls}
+                  placeholder="Name & designation"
+                />
+                <input
+                  type="date"
+                  value={approvedByDate}
+                  onChange={(e) => setApprovedByDate(e.target.value)}
+                  className={`${inputCls} font-mono-num`}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#CBD5E4] dark:border-[#2D394D]">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-sm font-medium rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-5 py-2 text-sm font-semibold rounded-lg bg-[#2962B2] text-white hover:bg-[#215195] disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              {saving ? 'Saving...' : initialCenter ? 'Save Changes' : 'Create Center'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

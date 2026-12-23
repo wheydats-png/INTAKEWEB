@@ -1,0 +1,294 @@
+import { AuditIssue, BeneficiaryType, Center, ChildRecord, DuplicateMatch } from '../types/bnis';
+
+const MONTH_NAMES_UPPER = [
+  'JANUARY',
+  'FEBRUARY',
+  'MARCH',
+  'APRIL',
+  'MAY',
+  'JUNE',
+  'JULY',
+  'AUGUST',
+  'SEPTEMBER',
+  'OCTOBER',
+  'NOVEMBER',
+  'DECEMBER',
+];
+
+/**
+ * Formats names strictly per DSWD BNIS Intake requirement:
+ * FIRST NAME, MIDDLE NAME, LAST NAME (or FIRST NAME, LAST NAME when noMiddleName is true).
+ */
+export function formatIntakeFullName(
+  firstName: string,
+  middleName: string,
+  noMiddleName: boolean,
+  lastName: string,
+  extensionName?: string
+): string {
+  const f = firstName.trim().toUpperCase();
+  const m = noMiddleName ? '' : middleName.trim().toUpperCase();
+  const l = lastName.trim().toUpperCase();
+  const ext = (extensionName || '').trim().toUpperCase();
+
+  const lastWithExt = ext ? `${l} ${ext}`.trim() : l;
+  if (!f && !m && !lastWithExt) return '';
+  if (noMiddleName || !m) {
+    return [f, lastWithExt].filter(Boolean).join(', ');
+  }
+  return [f, m, lastWithExt].filter(Boolean).join(', ');
+}
+
+export function formatChildIntakeName(child: Pick<ChildRecord, 'firstName' | 'middleName' | 'noMiddleName' | 'lastName' | 'extensionName'>): string {
+  return formatIntakeFullName(
+    child.firstName,
+    child.middleName,
+    child.noMiddleName,
+    child.lastName,
+    child.extensionName
+  );
+}
+
+export function formatParentIntakeName(
+  child: Pick<ChildRecord, 'parentFirstName' | 'parentMiddleName' | 'parentNoMiddleName' | 'parentLastName' | 'parentExtensionName'>
+): string {
+  return formatIntakeFullName(
+    child.parentFirstName,
+    child.parentMiddleName,
+    child.parentNoMiddleName,
+    child.parentLastName,
+    child.parentExtensionName
+  );
+}
+
+/**
+ * Rejects single-letter initials (e.g., "A" or "A.") unless No Middle Name is checked.
+ */
+export function validateMiddleName(middleName: string, noMiddleName: boolean): string | null {
+  if (noMiddleName) return null;
+  const trimmed = middleName.trim();
+  if (!trimmed) {
+    return 'Enter full middle name or check "No Middle Name".';
+  }
+  const lettersOnly = trimmed.replace(/\./g, '').trim();
+  if (lettersOnly.length <= 1) {
+    return 'Single-letter middle initials (e.g., "A" or "A.") are not allowed. Write the full middle name or check "No Middle Name".';
+  }
+  return null;
+}
+
+/**
+ * Converts ISO YYYY-MM-DD to DSWD sheet display format MMMM/DD/YYYY (e.g., DECEMBER/12/2023).
+ */
+export function formatDswdDate(isoDate: string | null | undefined): string {
+  if (!isoDate) return '';
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  const year = parts[0];
+  const monthIdx = parseInt(parts[1], 10) - 1;
+  const day = parts[2].padStart(2, '0');
+  if (monthIdx < 0 || monthIdx > 11 || isNaN(monthIdx)) return isoDate;
+  return `${MONTH_NAMES_UPPER[monthIdx]}/${day}/${year}`;
+}
+
+export function todayIsoDate(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Exact age in integer days between DOB and referenceDate (Baseline weighing date or today).
+ */
+export function calculateAgeInDays(dobIso: string, referenceIso?: string | null): number | null {
+  if (!dobIso) return null;
+  const ref = referenceIso && referenceIso.trim() ? referenceIso : todayIsoDate();
+  const dobDate = new Date(`${dobIso}T00:00:00Z`);
+  const refDate = new Date(`${ref}T00:00:00Z`);
+  if (isNaN(dobDate.getTime()) || isNaN(refDate.getTime())) return null;
+  const diffMs = refDate.getTime() - dobDate.getTime();
+  const days = Math.floor(diffMs / 86400000);
+  return days >= 0 ? days : null;
+}
+
+export function formatAgeHuman(ageDays: number | null): string {
+  if (ageDays === null || ageDays < 0) return '—';
+  const totalMonths = Math.floor(ageDays / 30.4375);
+  const years = Math.floor(totalMonths / 12);
+  const remMonths = totalMonths % 12;
+  if (years === 0) return `${remMonths}m (${ageDays}d)`;
+  return `${years}y ${remMonths}m (${ageDays}d)`;
+}
+
+/**
+ * Official DSWD sorting: MALE first (Alphabetical by Last Name, First Name, Middle Name),
+ * then FEMALE (Alphabetical by Last Name, First Name, Middle Name).
+ */
+export function sortBeneficiariesOfficial(children: ChildRecord[]): ChildRecord[] {
+  return [...children].sort((a, b) => {
+    if (a.sex !== b.sex) {
+      return a.sex === 'M' ? -1 : 1;
+    }
+    const lastCmp = a.lastName.trim().localeCompare(b.lastName.trim(), 'en', { sensitivity: 'base' });
+    if (lastCmp !== 0) return lastCmp;
+    const firstCmp = a.firstName.trim().localeCompare(b.firstName.trim(), 'en', { sensitivity: 'base' });
+    if (firstCmp !== 0) return firstCmp;
+    const midA = a.noMiddleName ? '' : a.middleName.trim();
+    const midB = b.noMiddleName ? '' : b.middleName.trim();
+    return midA.localeCompare(midB, 'en', { sensitivity: 'base' });
+  });
+}
+
+export function generateId(prefix = 'id'): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID()}`;
+  }
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function generateChildCode(existingCodes: Set<string>): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (let attempt = 0; attempt < 50; attempt++) {
+    let suffix = '';
+    for (let i = 0; i < 6; i++) {
+      suffix += chars[Math.floor(Math.random() * chars.length)];
+    }
+    const candidate = `CDC26-${suffix}`;
+    if (!existingCodes.has(candidate)) return candidate;
+  }
+  return `CDC26-${Date.now().toString(36).slice(-6).toUpperCase()}`;
+}
+
+export function beneficiaryTypeLabel(type: BeneficiaryType): string {
+  switch (type) {
+    case 'ORIGINAL':
+      return 'Original';
+    case 'ADDITIONAL':
+      return 'Additional';
+    case 'REPLACEMENT':
+      return 'Replacement';
+    case 'DROP_OUT':
+      return 'Drop Out';
+  }
+}
+
+export function auditCenterCompleteness(children: ChildRecord[]): AuditIssue[] {
+  const sorted = sortBeneficiariesOfficial(children);
+  const issues: AuditIssue[] = [];
+
+  for (const c of sorted) {
+    const missing: { field: string; step: 1 | 2 | 3 | 4 }[] = [];
+    if (!c.firstName.trim()) missing.push({ field: 'Child First Name', step: 1 });
+    if (!c.lastName.trim()) missing.push({ field: 'Child Last Name', step: 1 });
+    if (validateMiddleName(c.middleName, c.noMiddleName)) {
+      missing.push({ field: 'Child Middle Name (invalid/missing)', step: 1 });
+    }
+    if (!c.dob) missing.push({ field: 'Date of Birth', step: 1 });
+    if (!c.childPsn.trim()) missing.push({ field: 'Child PSN / PhilSys #', step: 1 });
+    if (!c.mealType.trim()) missing.push({ field: 'Provided Meal Type', step: 2 });
+    if (!c.parentFirstName.trim()) missing.push({ field: 'Parent First Name', step: 3 });
+    if (!c.parentLastName.trim()) missing.push({ field: 'Parent Last Name', step: 3 });
+    if (validateMiddleName(c.parentMiddleName, c.parentNoMiddleName)) {
+      missing.push({ field: 'Parent Middle Name (invalid/missing)', step: 3 });
+    }
+    if (!c.sourceOfIncome.trim()) missing.push({ field: 'Parent Source of Income', step: 3 });
+    if (!c.baseline.date) missing.push({ field: 'Baseline Weighing Date', step: 4 });
+    if (c.baseline.heightCm === null || c.baseline.heightCm <= 0) {
+      missing.push({ field: 'Baseline Height (cm)', step: 4 });
+    }
+    if (c.baseline.weightKg === null || c.baseline.weightKg <= 0) {
+      missing.push({ field: 'Baseline Weight (kg)', step: 4 });
+    }
+
+    if (missing.length > 0) {
+      issues.push({
+        childId: c.id,
+        childName: formatChildIntakeName(c) || 'Unnamed Child',
+        childCode: c.childCode,
+        beneficiaryType: c.beneficiaryType,
+        missingFields: missing,
+      });
+    }
+  }
+  return issues;
+}
+
+export function findDuplicateChildren(
+  firstName: string,
+  lastName: string,
+  dob: string,
+  allChildren: ChildRecord[],
+  centers: Center[],
+  excludeChildId?: string
+): DuplicateMatch[] {
+  const f = firstName.trim().toLowerCase().replace(/\s+/g, ' ');
+  const l = lastName.trim().toLowerCase().replace(/\s+/g, ' ');
+  const d = dob.trim();
+  if (!f || !l || !d) return [];
+
+  const centerMap = new Map(centers.map((ct) => [ct.id, ct.facilityName]));
+  const matches: DuplicateMatch[] = [];
+
+  for (const child of allChildren) {
+    if (excludeChildId && child.id === excludeChildId) continue;
+    const cf = child.firstName.trim().toLowerCase().replace(/\s+/g, ' ');
+    const cl = child.lastName.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (cf === f && cl === l && child.dob === d) {
+      matches.push({
+        existingChild: child,
+        centerName: centerMap.get(child.centerId) || 'Unknown Center',
+      });
+    }
+  }
+  return matches;
+}
+
+/**
+ * Local salted PIN hashing using Web Crypto PBKDF2-SHA256 (100% offline).
+ */
+export async function hashLocalPin(pin: string, existingSaltHex?: string): Promise<{ hash: string; salt: string }> {
+  const enc = new TextEncoder();
+  let saltBytes: Uint8Array;
+  if (existingSaltHex) {
+    saltBytes = new Uint8Array(existingSaltHex.match(/.{1,2}/g)!.map((b) => parseInt(b, 16)));
+  } else {
+    saltBytes = crypto.getRandomValues(new Uint8Array(16));
+  }
+  const saltHex = Array.from(saltBytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveBits']);
+    const derived = await crypto.subtle.deriveBits(
+      {
+        name: 'PBKDF2',
+        salt: saltBytes.buffer as ArrayBuffer,
+        iterations: 100000,
+        hash: 'SHA-256',
+      },
+      keyMaterial,
+      256
+    );
+    const hashHex = Array.from(new Uint8Array(derived))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    return { hash: hashHex, salt: saltHex };
+  }
+
+  // Deterministic fallback for non-secure http contexts
+  let h = 2166136261;
+  const combo = `${saltHex}:${pin}:bnis-xii`;
+  for (let i = 0; i < combo.length; i++) {
+    h ^= combo.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return { hash: (h >>> 0).toString(16).padStart(8, '0'), salt: saltHex };
+}
+
+export async function verifyLocalPin(pin: string, storedHash: string, storedSalt: string): Promise<boolean> {
+  const { hash } = await hashLocalPin(pin, storedSalt);
+  return hash === storedHash;
+}

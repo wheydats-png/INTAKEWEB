@@ -1,0 +1,107 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bnis-primary: #2962B2;
+  --bnis-primary-container: #DCE9FF;
+  --bnis-on-primary-container: #0A2454;
+  --bnis-secondary: #6B9E2E;
+  --bnis-secondary-container: #E1F3C6;
+  --bnis-on-secondary-container: #1F3806;
+  --bnis-tertiary: #E05D3C;
+  --bnis-tertiary-container: #FFE0D6;
+  --bnis-on-tertiary-container: #4A1506;
+  --bnis-bg: #F2F5FA;
+  --bnis-surface: #FFFFFF;
+  --bnis-surface-subtle: #F8FAFD;
+  --bnis-text: #141923;
+  --bnis-text-muted: #4B5669;
+  --bnis-outline: #CBD5E4;
+  --bnis-danger: #D32F2F;
+
+  /* WHO Semantic Tokens */
+  --who-normal-bg: #D8F3E4;
+  --who-normal-text: #126639;
+  --who-moderate-bg: #FFF0D1;
+  --who-moderate-text: #9C5900;
+  --who-severe-bg: #FFE0DF;
+  --who-severe-text: #B71C1C;
+  --who-elevated-bg: #DCEAFF;
+  --who-elevated-text: #1B4D9E;
+}
+
+.dark {
+  --bnis-primary: #8FB8FF;
+  --bnis-primary-container: #1A335C;
+  --bnis-on-primary-container: #DCE9FF;
+  --bnis-secondary: #A8D96B;
+  --bnis-secondary-container: #243812;
+  --bnis-on-secondary-container: #E1F3C6;
+  --bnis-tertiary: #FFA58C;
+  --bnis-tertiary-container: #4E2216;
+  --bnis-on-tertiary-container: #FFE0D6;
+  --bnis-bg: #11161F;
+  --bnis-surface: #19202C;
+  --bnis-surface-subtle: #1F2735;
+  --bnis-text: #EDF2FA;
+  --bnis-text-muted: #9AA7BC;
+  --bnis-outline: #2D394D;
+  --bnis-danger: #F87171;
+
+  --who-normal-bg: #123624;
+  --who-normal-text: #7BE0A8;
+  --who-moderate-bg: #3D2B0D;
+  --who-moderate-text: #FFCA6B;
+  --who-severe-bg: #441618;
+  --who-severe-text: #FF9494;
+  --who-elevated-bg: #162E54;
+  --who-elevated-text: #94BFFF;
+}
+
+@layer base {
+  html {
+    font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--bnis-bg);
+    color: var(--bnis-text);
+  }
+
+  .dark body {
+    letter-spacing: 0.01em;
+  }
+
+  .font-mono-num {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--bnis-primary);
+    outline-offset: 2px;
+  }
+}
+
+@media print {
+  @page {
+    size: legal landscape;
+    margin: 8mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+}

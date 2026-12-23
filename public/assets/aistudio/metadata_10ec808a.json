@@ -1,0 +1,6 @@
+{
+  "name": "BNIS Intake",
+  "description": "Offline DSWD XII Batang Nutri-Care SFP CY 2026 Masterlist, WHO Nutritional Status, QR Weighing Scanner, and Ready-to-Print Blank Intake Forms.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "BNIS Intake",
+  "description": "Offline-First DSWD Region XII Batang Nutri-Care Supplementary Feeding Program (SFP) CY 2026 Masterlist, WHO Nutritional Status Calculator, QR Weighing Scanner, and Official Document Studio.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
