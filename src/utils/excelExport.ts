@@ -1,11 +1,12 @@
 import writeXlsxFile, { type Row, type Sheet, type FileContent } from 'write-excel-file/browser';
-import { BeneficiaryType, Center, ChildRecord } from '../types/bnis';
+import { AttendanceRecord, BeneficiaryType, Center, ChildRecord } from '../types/bnis';
 import {
   beneficiaryTypeLabel,
   calculateAgeInDays,
   formatChildIntakeName,
   formatDswdDate,
   formatParentIntakeName,
+  referralStatusLabel,
   sortBeneficiariesOfficial,
 } from './formatters';
 import { sanitizeSpreadsheetCell } from './security';
@@ -86,12 +87,17 @@ function buildMasterlistRows(center: Center, records: ChildRecord[]): Record<str
   });
 }
 
-function buildWhoStatusRows(records: ChildRecord[]): Record<string, string | number>[] {
+function buildWhoStatusRows(
+  records: ChildRecord[],
+  centerMap?: Map<string, Center>
+): Record<string, string | number>[] {
   const sorted = sortBeneficiariesOfficial(records);
   return sorted.map((c, idx) => {
     const who = evaluateChildWho(c);
+    const center = centerMap?.get(c.centerId);
     const raw: Record<string, unknown> = {
       'Seq #': idx + 1,
+      ...(center ? { 'CDC / SNP Facility': center.facilityName, 'City / Municipality': center.cityMunicipality } : {}),
       'Child Code': c.childCode,
       'Beneficiary List': beneficiaryTypeLabel(c.beneficiaryType),
       'Child Full Name': formatChildIntakeName(c),
@@ -114,6 +120,10 @@ function buildWhoStatusRows(records: ChildRecord[]): Record<string, string | num
       '180d Weight Gain (kg)': who.endline180.weightGainKg ?? '',
       '180d Height Gain (cm)': who.endline180.heightGainCm ?? '',
       'At-Risk Status (Latest)': who.isAtRisk ? 'AT-RISK' : 'Normal / Elevated',
+      'RHU Referral Status': referralStatusLabel(c.referralStatus),
+      'Referral Date': formatDswdDate(c.referralDate),
+      'RHU / BHS Facility': c.referralFacility || '',
+      'Referral Notes': c.referralNotes || '',
     };
 
     const sanitized: Record<string, string | number> = {};
@@ -139,7 +149,7 @@ function buildStyledSheet(sheetName: string, rows: Record<string, string | numbe
             backgroundColor: '#0A2454',
           },
         ],
-        [{ value: 'No beneficiary records in this list.' }],
+        [{ value: 'No records available in this sheet.' }],
       ],
     };
   }
@@ -181,12 +191,7 @@ function buildStyledSheet(sheetName: string, rows: Record<string, string | numbe
 
 /**
  * Generates and downloads the 5-tab official offline Excel (.xlsx) workbook using
- * write-excel-file (zero SheetJS advisories) with formula-injection protection:
- * 1. Masterlist_CY2026
- * 2. WHO_Nutritional_Status
- * 3. Additional_List
- * 4. Replacement_List
- * 5. DropOut_List
+ * write-excel-file (zero SheetJS advisories) with formula-injection protection.
  */
 export async function exportCenterExcelWorkbook(center: Center, children: ChildRecord[]): Promise<string> {
   const filterBy = (t: BeneficiaryType) => children.filter((c) => c.beneficiaryType === t);
@@ -201,6 +206,98 @@ export async function exportCenterExcelWorkbook(center: Center, children: ChildR
 
   const safeFacility = center.facilityName.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '') || 'Center';
   const filename = `BNIS_${safeFacility}_${center.cycleYear.replace(/\s+/g, '')}.xlsx`;
+  await writeXlsxFile(sheets, { fontFamily: 'Calibri', fontSize: 10 }).toFile(filename);
+  return filename;
+}
+
+/**
+ * Generates and downloads a 4-tab LGU-Wide Consolidated Excel (.xlsx) workbook across multiple centers.
+ */
+export async function exportLguConsolidatedExcel(
+  lguLabel: string,
+  cycleYear: string,
+  centers: Center[],
+  children: ChildRecord[],
+  attendance: AttendanceRecord[]
+): Promise<string> {
+  const centerMap = new Map(centers.map((c) => [c.id, c]));
+
+  // Tab 1: LGU Summary by Center
+  const centerSummaryRows: Record<string, string | number>[] = centers.map((c, idx) => {
+    const cKids = children.filter((ch) => ch.centerId === c.id);
+    const active = cKids.filter((ch) => ch.beneficiaryType !== 'DROP_OUT');
+    const orig = cKids.filter((ch) => ch.beneficiaryType === 'ORIGINAL').length;
+    const add = cKids.filter((ch) => ch.beneficiaryType === 'ADDITIONAL').length;
+    const rep = cKids.filter((ch) => ch.beneficiaryType === 'REPLACEMENT').length;
+    const drop = cKids.filter((ch) => ch.beneficiaryType === 'DROP_OUT').length;
+    const male = active.filter((ch) => ch.sex === 'M').length;
+    const female = active.filter((ch) => ch.sex === 'F').length;
+    const atRisk = active.filter((ch) => evaluateChildWho(ch).isAtRisk).length;
+    const bnisDone = cKids.filter((ch) => ch.bnisEncoded).length;
+    const cAtt = attendance.filter((a) => a.centerId === c.id);
+    const totalMeals = cAtt.reduce((sum, a) => sum + a.presentChildIds.length, 0);
+
+    const raw: Record<string, unknown> = {
+      '#': idx + 1,
+      Province: c.province,
+      'City / Municipality': c.cityMunicipality,
+      'CDC / SNP Facility': c.facilityName,
+      Category: c.category,
+      Barangay: c.locationBarangay,
+      'CDW / SNP Worker': c.cdwName,
+      Original: orig,
+      Additional: add,
+      Replacement: rep,
+      'Drop Out': drop,
+      'Active Male': male,
+      'Active Female': female,
+      'Active Total': active.length,
+      'At-Risk (Latest)': atRisk,
+      'BNIS Encoded': bnisDone,
+      'Feeding Days Logged': cAtt.length,
+      'Total Meals Served': totalMeals,
+    };
+    const clean: Record<string, string | number> = {};
+    for (const [k, v] of Object.entries(raw)) clean[k] = sanitizeSpreadsheetCell(v);
+    return clean;
+  });
+
+  // Tab 3: All Beneficiaries Combined
+  const allBeneficiaryRows: Record<string, string | number>[] = [];
+  for (const center of centers) {
+    const cKids = children.filter((ch) => ch.centerId === center.id);
+    allBeneficiaryRows.push(...buildMasterlistRows(center, cKids));
+  }
+
+  // Tab 4: Feeding Attendance Summary
+  const attendanceRows: Record<string, string | number>[] = [...attendance]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map((a, idx) => {
+      const center = centerMap.get(a.centerId);
+      const raw: Record<string, unknown> = {
+        '#': idx + 1,
+        Date: formatDswdDate(a.date),
+        'City / Municipality': center?.cityMunicipality || '—',
+        'CDC / SNP Facility': center?.facilityName || '—',
+        'Meal Served': a.mealType,
+        'Children Fed (Present)': a.presentChildIds.length,
+        Notes: a.notes || '',
+      };
+      const clean: Record<string, string | number> = {};
+      for (const [k, v] of Object.entries(raw)) clean[k] = sanitizeSpreadsheetCell(v);
+      return clean;
+    });
+
+  const sheets: Sheet<FileContent>[] = [
+    buildStyledSheet('LGU_Summary_By_Center', centerSummaryRows),
+    buildStyledSheet('Consolidated_WHO_Status', buildWhoStatusRows(children, centerMap)),
+    buildStyledSheet('All_Beneficiaries', allBeneficiaryRows),
+    buildStyledSheet('Feeding_Attendance_Summary', attendanceRows),
+  ];
+
+  const safeLgu = lguLabel.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '') || 'LGU';
+  const safeCycle = cycleYear.replace(/\s+/g, '');
+  const filename = `BNIS_LGU_Consolidated_${safeLgu}_${safeCycle}.xlsx`;
   await writeXlsxFile(sheets, { fontFamily: 'Calibri', fontSize: 10 }).toFile(filename);
   return filename;
 }

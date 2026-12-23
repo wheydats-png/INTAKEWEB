@@ -6,13 +6,14 @@ import {
   resolveLguLogoForPdf,
 } from '../components/BagongPilipinasLogo';
 import { resolveLogoForPdf } from '../components/BatangNutriCareLogo';
-import { BeneficiaryType, Center, ChildRecord, PaperSize } from '../types/bnis';
+import { AttendanceRecord, BeneficiaryType, Center, ChildRecord, PaperSize } from '../types/bnis';
 import {
   beneficiaryTypeLabel,
   calculateAgeInDays,
   formatChildIntakeName,
   formatDswdDate,
   formatParentIntakeName,
+  referralStatusLabel,
   sortBeneficiariesOfficial,
 } from './formatters';
 import { evaluateChildWho, evaluateStage, formatZScore } from './whoGrowth';
@@ -24,7 +25,8 @@ export type PdfDocumentType =
   | 'DROPOUT_LIST'
   | 'WHO_SUMMARY'
   | 'AT_RISK_REFERRAL'
-  | 'QR_ID_CARDS';
+  | 'QR_ID_CARDS'
+  | 'CHILD_GROWTH_CARDS';
 
 export interface PdfLogoAsset {
   dataUrl: string;
@@ -255,10 +257,14 @@ function drawSignatories(doc: jsPDF, center: Center, startY: number) {
   const y = Math.min(Math.max(startY + 7, pageHeight - 28), pageHeight - 22);
   const colW = (pageWidth - marginX * 2) / 3;
 
+  const prepTitle = center.preparedByTitle?.trim() || 'CDW / SNP Worker';
+  const notedTitle = center.notedByTitle?.trim() || 'C/MSWDO / SFP Focal';
+  const apprTitle = center.approvedByTitle?.trim() || 'Local Chief Exec / Head';
+
   const blocks = [
-    { role: 'Prepared By (CDW / SNP Worker):', name: center.preparedByName || center.cdwName, date: center.preparedByDate },
-    { role: 'Noted By (C/MSWDO / SFP Focal):', name: center.notedByName || '____________________________', date: center.notedByDate },
-    { role: 'Approved By (Local Chief Exec / Head):', name: center.approvedByName || '____________________________', date: center.approvedByDate },
+    { role: `Prepared By (${prepTitle}):`, name: center.preparedByName || center.cdwName, date: center.preparedByDate },
+    { role: `Noted By (${notedTitle}):`, name: center.notedByName || '____________________________', date: center.notedByDate },
+    { role: `Approved By (${apprTitle}):`, name: center.approvedByName || '____________________________', date: center.approvedByDate },
   ];
 
   blocks.forEach((b, i) => {
@@ -763,7 +769,11 @@ function buildAtRiskReferralPdf(
       `${ev.wfa.label} (${formatZScore(ev.wfa.zScore)})`,
       `${ev.hfa.label} (${formatZScore(ev.hfa.zScore)})`,
       `${ev.wfh.label} (${formatZScore(ev.wfh.zScore)})`,
-      child.referredSocialServices ? 'Yes' : 'Pending',
+      child.referralStatus && child.referralStatus !== 'NONE'
+        ? `${referralStatusLabel(child.referralStatus)}${child.referralFacility ? ` (${child.referralFacility})` : ''}`
+        : child.referredSocialServices
+        ? 'Referred'
+        : 'Pending',
     ];
   });
 
@@ -980,6 +990,317 @@ async function buildQrIdCardsPdf(doc: jsPDF, center: Center, children: ChildReco
   }
 }
 
+/**
+ * Generates 2-up landscape printable Individual Child Growth & Referral Cards (2 cards per sheet)
+ * with 3-stage Baseline -> 90d -> 180d anthropometry table, visual weight/height progression bars,
+ * and RHU/BHS referral follow-up notes.
+ */
+function buildChildGrowthCardsPdf(
+  doc: jsPDF,
+  center: Center,
+  children: ChildRecord[],
+  logos: PdfLogoBundle
+) {
+  const sorted = sortBeneficiariesOfficial(children);
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 11;
+  const marginY = 10;
+  const gapX = 8;
+  const cardW = (pageWidth - marginX * 2 - gapX) / 2;
+  const cardH = pageHeight - marginY * 2 - 8;
+
+  if (sorted.length === 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.text('No beneficiary records available to generate Individual Child Growth Cards.', 15, 25);
+    return;
+  }
+
+  for (let i = 0; i < sorted.length; i++) {
+    if (i > 0 && i % 2 === 0) {
+      doc.addPage();
+    }
+    const slot = i % 2;
+    const x = marginX + slot * (cardW + gapX);
+    const y = marginY;
+    const child = sorted[i];
+    const who = evaluateChildWho(child);
+
+    // Outer card frame
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(10, 36, 84);
+    doc.setLineWidth(0.5);
+    doc.roundedRect(x, y, cardW, cardH, 3, 3, 'FD');
+
+    // Mini Official Letterhead Header Band
+    const headerH = 16;
+    if (logos.sfpLogo.dataUrl) {
+      try {
+        const { w: sfpW, h: sfpH } = fitLogoBox(logos.sfpLogo.aspectRatio, 30, headerH - 3.5);
+        doc.addImage(logos.sfpLogo.dataUrl, logos.sfpLogo.format, x + 3, y + (headerH - sfpH) / 2, sfpW, sfpH, 'sfp-logo', 'FAST');
+      } catch {
+        // Safe fallback
+      }
+    }
+
+    let rightX = x + cardW - 3;
+    if (logos.bagongPilipinas.dataUrl) {
+      try {
+        const { w: bpW, h: bpH } = fitLogoBox(logos.bagongPilipinas.aspectRatio, 12, headerH - 3.5);
+        rightX -= bpW;
+        doc.addImage(logos.bagongPilipinas.dataUrl, logos.bagongPilipinas.format, rightX, y + (headerH - bpH) / 2, bpW, bpH, 'bp-logo', 'FAST');
+        rightX -= 2;
+      } catch {
+        // Safe fallback
+      }
+    }
+    if (logos.lguLogo?.dataUrl) {
+      try {
+        const { w: lguW, h: lguH } = fitLogoBox(logos.lguLogo.aspectRatio, 12, headerH - 3.5);
+        rightX -= lguW;
+        doc.addImage(logos.lguLogo.dataUrl, logos.lguLogo.format, rightX, y + (headerH - lguH) / 2, lguW, lguH, 'lgu-logo', 'FAST');
+      } catch {
+        // Safe fallback
+      }
+    }
+
+    const cx = x + cardW / 2;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.4);
+    doc.setTextColor(10, 36, 84);
+    doc.text('INDIVIDUAL CHILD GROWTH & REFERRAL CARD', cx, y + 5.6, { align: 'center' });
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.4);
+    doc.setTextColor(41, 98, 178);
+    doc.text(`DSWD Field Office XII · SFP ${center.cycleYear}`, cx, y + 9.4, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.0);
+    doc.setTextColor(75, 86, 105);
+    const subFacility = doc.splitTextToSize(`${center.facilityName} · ${center.cityMunicipality}, ${center.province}`, cardW - 62)[0] || center.facilityName;
+    doc.text(subFacility, cx, y + 13.0, { align: 'center' });
+
+    // Double accent bar
+    doc.setFillColor(10, 36, 84);
+    doc.rect(x + 0.25, y + headerH, cardW - 0.5, 1.0, 'F');
+    doc.setFillColor(107, 158, 46);
+    doc.rect(x + 0.25, y + headerH + 1.0, cardW - 0.5, 0.7, 'F');
+
+    // Child Profile Box
+    const profY = y + headerH + 4;
+    doc.setFillColor(246, 249, 253);
+    doc.setDrawColor(197, 209, 226);
+    doc.setLineWidth(0.25);
+    doc.rect(x + 4, profY, cardW - 8, 25, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(10, 36, 84);
+    const childNameLine = doc.splitTextToSize(formatChildIntakeName(child), cardW - 44)[0] || 'Unnamed Child';
+    doc.text(childNameLine, x + 6.5, profY + 6);
+
+    doc.setFont('courier', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(41, 98, 178);
+    doc.text(child.childCode, x + cardW - 6.5, profY + 6, { align: 'right' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(55, 65, 81);
+    doc.text(
+      `Sex: ${child.sex === 'M' ? 'Male' : 'Female'}   ·   DOB: ${formatDswdDate(child.dob) || '—'}   ·   List: ${beneficiaryTypeLabel(child.beneficiaryType)}`,
+      x + 6.5,
+      profY + 12.2
+    );
+    doc.text(
+      `Child PSN: ${child.childPsn || '—'}   ·   Meal: ${child.mealType}`,
+      x + 6.5,
+      profY + 17.4
+    );
+    const parentStr = doc.splitTextToSize(`Parent/Guardian: ${formatParentIntakeName(child) || '—'}`, cardW - 14)[0] || 'Parent/Guardian: —';
+    doc.text(parentStr, x + 6.5, profY + 22.4);
+
+    // 3-Stage WHO Anthropometry Table
+    const tblY = profY + 28.5;
+    const stages: { name: string; entry: ChildRecord['baseline']; ev: ReturnType<typeof evaluateStage> }[] = [
+      { name: 'Baseline (Day 1)', entry: child.baseline, ev: who.baseline },
+      { name: 'Midline (90d)', entry: child.midline90, ev: who.midline90 },
+      { name: 'Endline (180d)', entry: child.endline180, ev: who.endline180 },
+    ];
+
+    autoTable(doc, {
+      startY: tblY,
+      margin: { left: x + 4, right: pageWidth - (x + cardW - 4) },
+      tableWidth: cardW - 8,
+      theme: 'grid',
+      styles: {
+        fontSize: 6.8,
+        cellPadding: { top: 2.0, right: 1.8, bottom: 2.0, left: 1.8 },
+        textColor: [20, 25, 35],
+        lineColor: [197, 209, 226],
+        lineWidth: 0.2,
+        valign: 'middle',
+      },
+      headStyles: {
+        fillColor: [10, 36, 84],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        halign: 'center',
+        fontSize: 6.5,
+      },
+      columnStyles: {
+        0: { fontStyle: 'bold', cellWidth: 26 },
+        1: { halign: 'center', cellWidth: 23 },
+        2: { halign: 'right', cellWidth: 15 },
+        3: { halign: 'right', cellWidth: 15 },
+      },
+      head: [['Stage', 'Date', 'Wt (kg)', 'Ht (cm)', 'WFA / HFA / WFH (Z)']],
+      body: stages.map((st) => [
+        st.name,
+        formatDswdDate(st.entry.date) || '—',
+        st.entry.weightKg !== null ? st.entry.weightKg.toFixed(1) : '—',
+        st.entry.heightCm !== null ? st.entry.heightCm.toFixed(1) : '—',
+        st.entry.weightKg || st.entry.heightCm
+          ? `${st.ev.wfa.shortLabel} (${formatZScore(st.ev.wfa.zScore)}) · ${st.ev.hfa.shortLabel} · ${st.ev.wfh.shortLabel}`
+          : 'Not yet weighed',
+      ]),
+    });
+
+    const afterTblY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? tblY + 38;
+
+    // Visual Growth Progress Bar Panel (Weight & Height Progression)
+    const chartY = afterTblY + 4;
+    const chartH = 38;
+    doc.setFillColor(248, 250, 253);
+    doc.setDrawColor(197, 209, 226);
+    doc.rect(x + 4, chartY, cardW - 8, chartH, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.4);
+    doc.setTextColor(10, 36, 84);
+    doc.text('WEIGHT & HEIGHT PROGRESSION (BASELINE -> 90D -> 180D)', x + 7, chartY + 5.5);
+
+    const wVals = [child.baseline.weightKg, child.midline90.weightKg, child.endline180.weightKg];
+    const hVals = [child.baseline.heightCm, child.midline90.heightCm, child.endline180.heightCm];
+    const maxW = Math.max(20, ...wVals.filter((v): v is number => v !== null));
+    const maxH = Math.max(120, ...hVals.filter((v): v is number => v !== null));
+    const barMaxW = (cardW - 22) / 2 - 18;
+    const labels = ['Base', '90d', '180d'];
+    const barColors: [number, number, number][] = [
+      [41, 98, 178],
+      [107, 158, 46],
+      [10, 36, 84],
+    ];
+
+    // Weight bars (left half)
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.6);
+    doc.setTextColor(55, 65, 81);
+    doc.text('Weight (kg)', x + 7, chartY + 11);
+    labels.forEach((lbl, idx) => {
+      const rowY = chartY + 14.5 + idx * 7;
+      const val = wVals[idx];
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.4);
+      doc.setTextColor(75, 86, 105);
+      doc.text(lbl, x + 7, rowY + 3.2);
+      doc.setFillColor(228, 234, 243);
+      doc.rect(x + 17, rowY, barMaxW, 4, 'F');
+      if (val !== null) {
+        const [r, g, b] = barColors[idx];
+        doc.setFillColor(r, g, b);
+        doc.rect(x + 17, rowY, Math.max(2, (val / maxW) * barMaxW), 4, 'F');
+        doc.setFont('courier', 'bold');
+        doc.setTextColor(20, 25, 35);
+        doc.text(`${val.toFixed(1)}`, x + 18.5 + barMaxW, rowY + 3.2);
+      } else {
+        doc.text('—', x + 18.5 + barMaxW, rowY + 3.2);
+      }
+    });
+
+    // Height bars (right half)
+    const rightHalfX = x + cardW / 2 + 2;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.6);
+    doc.setTextColor(55, 65, 81);
+    doc.text('Height (cm)', rightHalfX, chartY + 11);
+    labels.forEach((lbl, idx) => {
+      const rowY = chartY + 14.5 + idx * 7;
+      const val = hVals[idx];
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.4);
+      doc.setTextColor(75, 86, 105);
+      doc.text(lbl, rightHalfX, rowY + 3.2);
+      doc.setFillColor(228, 234, 243);
+      doc.rect(rightHalfX + 10, rowY, barMaxW, 4, 'F');
+      if (val !== null) {
+        const [r, g, b] = barColors[idx];
+        doc.setFillColor(r, g, b);
+        doc.rect(rightHalfX + 10, rowY, Math.max(2, (val / maxH) * barMaxW), 4, 'F');
+        doc.setFont('courier', 'bold');
+        doc.setTextColor(20, 25, 35);
+        doc.text(`${val.toFixed(1)}`, rightHalfX + 11.5 + barMaxW, rowY + 3.2);
+      } else {
+        doc.text('—', rightHalfX + 11.5 + barMaxW, rowY + 3.2);
+      }
+    });
+
+    // RHU / BHS Referral & Follow-up Box
+    const refY = chartY + chartH + 4;
+    const refH = Math.max(28, y + cardH - refY - 19);
+    const isAtRisk = who.isAtRisk;
+    doc.setFillColor(isAtRisk ? 255 : 246, isAtRisk ? 248 : 252, isAtRisk ? 248 : 243);
+    doc.setDrawColor(isAtRisk ? 211 : 107, isAtRisk ? 47 : 158, isAtRisk ? 47 : 46);
+    doc.setLineWidth(0.3);
+    doc.rect(x + 4, refY, cardW - 8, refH, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.4);
+    doc.setTextColor(isAtRisk ? 185 : 53, isAtRisk ? 28 : 98, isAtRisk ? 28 : 16);
+    doc.text(
+      isAtRisk
+        ? 'NUTRITIONAL STATUS: AT-RISK — RHU / BHS FOLLOW-UP'
+        : 'NUTRITIONAL STATUS: NORMAL / ON TRACK',
+      x + 7,
+      refY + 5.5
+    );
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.0);
+    doc.setTextColor(35, 45, 60);
+    doc.text(
+      `Referral Status: ${referralStatusLabel(child.referralStatus)}   ·   Date: ${formatDswdDate(child.referralDate) || '—'}`,
+      x + 7,
+      refY + 11.2
+    );
+    doc.text(`RHU / BHS Facility: ${child.referralFacility || '—'}`, x + 7, refY + 16.2);
+    const notesText = child.referralNotes?.trim() || 'No referral notes recorded yet.';
+    const wrappedNotes = doc.splitTextToSize(`Follow-Up Notes: ${notesText}`, cardW - 15) as string[];
+    doc.text(wrappedNotes.slice(0, 2), x + 7, refY + 21.4);
+
+    // Compact Signatory Footer inside Card
+    const sigY = y + cardH - 12;
+    const prepTitle = center.preparedByTitle?.trim() || 'CDW / SNP Worker';
+    const notedTitle = center.notedByTitle?.trim() || 'C/MSWDO / SFP Focal';
+    doc.setDrawColor(160, 174, 192);
+    doc.setLineWidth(0.2);
+    doc.line(x + 5, sigY + 3.5, x + cardW / 2 - 4, sigY + 3.5);
+    doc.line(x + cardW / 2 + 4, sigY + 3.5, x + cardW - 5, sigY + 3.5);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.6);
+    doc.setTextColor(20, 25, 35);
+    doc.text(center.preparedByName || center.cdwName || '—', x + 5, sigY + 2.4);
+    doc.text(center.notedByName || '_______________________', x + cardW / 2 + 4, sigY + 2.4);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(5.9);
+    doc.setTextColor(75, 86, 105);
+    doc.text(`Prepared By (${prepTitle})`, x + 5, sigY + 7.2);
+    doc.text(`Noted By (${notedTitle})`, x + cardW / 2 + 4, sigY + 7.2);
+  }
+}
+
 export async function generateOfficialPdf(
   type: PdfDocumentType,
   center: Center,
@@ -1029,6 +1350,10 @@ export async function generateOfficialPdf(
       await buildQrIdCardsPdf(doc, center, children, logos);
       filename = `BNIS_${safeFacility}_Student_QR_ID_Cards.pdf`;
       break;
+    case 'CHILD_GROWTH_CARDS':
+      buildChildGrowthCardsPdf(doc, center, children, logos);
+      filename = `BNIS_${safeFacility}_Child_Growth_Cards.pdf`;
+      break;
   }
 
   drawPageFooter(doc, center);
@@ -1036,4 +1361,291 @@ export async function generateOfficialPdf(
   const blob = new Blob([pdfBytes], { type: 'application/pdf' });
   const blobUrl = URL.createObjectURL(blob);
   return { blobUrl, filename, doc };
+}
+
+/**
+ * Generates an official Monthly / Cycle Feeding Attendance Summary PDF for a single center (120-Day Tracker).
+ */
+export async function generateAttendancePdf(
+  center: Center,
+  children: ChildRecord[],
+  centerAttendance: AttendanceRecord[],
+  monthLabel: string,
+  paperSize: PaperSize,
+  customLogoDataUrl: string | null,
+  lguLogoDataUrl: string | null = null,
+  bagongPilipinasLogoDataUrl: string | null = null
+): Promise<{ blobUrl: string; filename: string; doc: jsPDF }> {
+  const doc = createLandscapeDoc(paperSize);
+  const [sfpLogo, lguLogo, bagongPilipinas] = await Promise.all([
+    resolveLogoForPdf(customLogoDataUrl),
+    resolveLguLogoForPdf(lguLogoDataUrl),
+    resolveBagongPilipinasForPdf(bagongPilipinasLogoDataUrl),
+  ]);
+  const logos: PdfLogoBundle = { sfpLogo, lguLogo, bagongPilipinas };
+
+  const activeChildren = sortBeneficiariesOfficial(
+    children.filter((c) => c.beneficiaryType !== 'DROP_OUT')
+  );
+  const sortedAtt = [...centerAttendance].sort((a, b) => a.date.localeCompare(b.date));
+  const totalMealsServed = sortedAtt.reduce((sum, r) => sum + r.presentChildIds.length, 0);
+
+  const y = drawOfficialLetterhead(
+    doc,
+    center,
+    logos,
+    `120-DAY FEEDING ATTENDANCE SUMMARY (${monthLabel.toUpperCase()})`,
+    `Feeding Days Logged: ${sortedAtt.length} / 120 · Total Meals Served: ${totalMealsServed}`
+  );
+
+  // Per-child attendance count
+  const childCountMap = new Map<string, number>();
+  for (const rec of sortedAtt) {
+    for (const cid of rec.presentChildIds) {
+      childCountMap.set(cid, (childCountMap.get(cid) || 0) + 1);
+    }
+  }
+
+  const rows = activeChildren.map((c, idx) => {
+    const daysFed = childCountMap.get(c.id) || 0;
+    const rate = sortedAtt.length > 0 ? Math.round((daysFed / sortedAtt.length) * 100) : 0;
+    const cycleProgress = Math.min(100, Math.round((daysFed / 120) * 100));
+    return [
+      String(idx + 1),
+      c.childCode,
+      formatChildIntakeName(c),
+      c.sex,
+      beneficiaryTypeLabel(c.beneficiaryType),
+      c.mealType,
+      String(daysFed),
+      `${rate}%`,
+      `${daysFed} / 120 (${cycleProgress}%)`,
+    ];
+  });
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: 11, right: 11, bottom: 33 },
+    theme: 'grid',
+    styles: {
+      fontSize: 7.4,
+      cellPadding: { top: 2.0, right: 2.4, bottom: 2.0, left: 2.4 },
+      textColor: [20, 25, 35],
+      valign: 'middle',
+    },
+    alternateRowStyles: { fillColor: [248, 250, 253] },
+    headStyles: { fillColor: [10, 36, 84], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 10 },
+      1: { halign: 'center', cellWidth: 26 },
+      3: { halign: 'center', cellWidth: 12 },
+      4: { halign: 'center', cellWidth: 24 },
+      6: { halign: 'center', fontStyle: 'bold', cellWidth: 24 },
+      7: { halign: 'center', cellWidth: 24 },
+      8: { halign: 'center', cellWidth: 32 },
+    },
+    head: [[
+      '#',
+      'Child Code',
+      'Child Full Name (FIRST, MIDDLE, LAST)',
+      'Sex',
+      'List',
+      'Meal Type',
+      'Days Present',
+      'Attendance Rate',
+      '120-Day Progress',
+    ]],
+    body: rows.length > 0 ? rows : [['—', '—', 'No active beneficiaries encoded.', '', '', '', '0', '0%', '0 / 120']],
+  });
+
+  const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 150;
+  drawSignatories(doc, center, finalY);
+  drawPageFooter(doc, center);
+
+  const safeFacility = center.facilityName.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '') || 'Center';
+  const safeMonth = monthLabel.replace(/[^a-zA-Z0-9]+/g, '_');
+  const filename = `BNIS_${safeFacility}_Feeding_Attendance_${safeMonth}.pdf`;
+  const pdfBytes = doc.output('arraybuffer');
+  const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+  return { blobUrl: URL.createObjectURL(blob), filename, doc };
+}
+
+/**
+ * Generates an official LGU-Wide Consolidated SFP Report PDF aggregating multiple centers.
+ */
+export async function generateLguConsolidatedPdf(
+  lguLabel: string,
+  provinceLabel: string,
+  cycleYear: string,
+  centers: Center[],
+  children: ChildRecord[],
+  attendance: AttendanceRecord[],
+  paperSize: PaperSize,
+  customLogoDataUrl: string | null,
+  lguLogoDataUrl: string | null = null,
+  bagongPilipinasLogoDataUrl: string | null = null
+): Promise<{ blobUrl: string; filename: string; doc: jsPDF }> {
+  const doc = createLandscapeDoc(paperSize);
+  const [sfpLogo, lguLogo, bagongPilipinas] = await Promise.all([
+    resolveLogoForPdf(customLogoDataUrl),
+    resolveLguLogoForPdf(lguLogoDataUrl),
+    resolveBagongPilipinasForPdf(bagongPilipinasLogoDataUrl),
+  ]);
+  const logos: PdfLogoBundle = { sfpLogo, lguLogo, bagongPilipinas };
+
+  const primaryCenter: Center = centers[0] || {
+    id: 'lgu-summary',
+    cycleYear,
+    cityMunicipality: lguLabel,
+    province: provinceLabel,
+    facilityName: `All ${centers.length} CDC / SNP Facilities`,
+    locationBarangay: 'LGU-Wide Consolidated',
+    cdwName: 'C/MSWDO SFP Focal Person',
+    category: 'CDC',
+    ppanPriority: false,
+    communityGarden: false,
+    washFacility: false,
+    preparedByName: '',
+    preparedByTitle: 'SFP Focal Person',
+    preparedByDate: new Date().toISOString().slice(0, 10),
+    notedByName: '',
+    notedByTitle: 'C/MSWDO',
+    notedByDate: new Date().toISOString().slice(0, 10),
+    approvedByName: '',
+    approvedByTitle: 'Local Chief Executive',
+    approvedByDate: new Date().toISOString().slice(0, 10),
+    createdAt: '',
+    updatedAt: '',
+  };
+
+  const syntheticHeaderCenter: Center = {
+    ...primaryCenter,
+    cycleYear,
+    cityMunicipality: lguLabel,
+    province: provinceLabel,
+    facilityName: `LGU Consolidated (${centers.length} Centers)`,
+    locationBarangay: 'All Covered Barangays',
+    cdwName: 'Municipal / City SFP Focal',
+  };
+
+  const activeChildren = children.filter((c) => c.beneficiaryType !== 'DROP_OUT');
+  const totalAtRisk = activeChildren.filter((c) => evaluateChildWho(c).isAtRisk).length;
+  const totalMeals = attendance.reduce((sum, a) => sum + a.presentChildIds.length, 0);
+
+  const y = drawOfficialLetterhead(
+    doc,
+    syntheticHeaderCenter,
+    logos,
+    `LGU-WIDE CONSOLIDATED SFP REPORT — ${lguLabel.toUpperCase()}`,
+    `Centers: ${centers.length} · Active Beneficiaries: ${activeChildren.length} · At-Risk: ${totalAtRisk} · Meals Logged: ${totalMeals}`
+  );
+
+  // Center-by-Center Consolidation Table
+  const centerRows = centers.map((c, idx) => {
+    const cKids = children.filter((ch) => ch.centerId === c.id);
+    const active = cKids.filter((ch) => ch.beneficiaryType !== 'DROP_OUT');
+    const orig = cKids.filter((ch) => ch.beneficiaryType === 'ORIGINAL').length;
+    const add = cKids.filter((ch) => ch.beneficiaryType === 'ADDITIONAL').length;
+    const rep = cKids.filter((ch) => ch.beneficiaryType === 'REPLACEMENT').length;
+    const drop = cKids.filter((ch) => ch.beneficiaryType === 'DROP_OUT').length;
+    const m = active.filter((ch) => ch.sex === 'M').length;
+    const f = active.filter((ch) => ch.sex === 'F').length;
+    const risk = active.filter((ch) => evaluateChildWho(ch).isAtRisk).length;
+    const bnis = cKids.filter((ch) => ch.bnisEncoded).length;
+    const daysFed = attendance.filter((a) => a.centerId === c.id).length;
+
+    return [
+      String(idx + 1),
+      `${c.facilityName} (${c.category})`,
+      c.locationBarangay,
+      c.cdwName || '—',
+      String(orig),
+      String(add),
+      String(rep),
+      String(drop),
+      `${m} / ${f}`,
+      String(active.length),
+      String(risk),
+      `${bnis}/${cKids.length}`,
+      `${daysFed}/120`,
+    ];
+  });
+
+  // Grand Total row
+  const totOrig = children.filter((c) => c.beneficiaryType === 'ORIGINAL').length;
+  const totAdd = children.filter((c) => c.beneficiaryType === 'ADDITIONAL').length;
+  const totRep = children.filter((c) => c.beneficiaryType === 'REPLACEMENT').length;
+  const totDrop = children.filter((c) => c.beneficiaryType === 'DROP_OUT').length;
+  const totM = activeChildren.filter((c) => c.sex === 'M').length;
+  const totF = activeChildren.filter((c) => c.sex === 'F').length;
+  const totBnis = children.filter((c) => c.bnisEncoded).length;
+
+  centerRows.push([
+    '',
+    `GRAND TOTAL (${centers.length} CENTERS)`,
+    '',
+    '',
+    String(totOrig),
+    String(totAdd),
+    String(totRep),
+    String(totDrop),
+    `${totM} / ${totF}`,
+    String(activeChildren.length),
+    String(totalAtRisk),
+    `${totBnis}/${children.length}`,
+    `${totalMeals} meals`,
+  ]);
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: 11, right: 11, bottom: 33 },
+    theme: 'grid',
+    styles: {
+      fontSize: 7.0,
+      cellPadding: { top: 2.0, right: 1.9, bottom: 2.0, left: 1.9 },
+      textColor: [20, 25, 35],
+      valign: 'middle',
+    },
+    alternateRowStyles: { fillColor: [248, 250, 253] },
+    headStyles: { fillColor: [10, 36, 84], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 9 },
+      4: { halign: 'center', cellWidth: 14 },
+      5: { halign: 'center', cellWidth: 14 },
+      6: { halign: 'center', cellWidth: 14 },
+      7: { halign: 'center', cellWidth: 14 },
+      8: { halign: 'center', cellWidth: 18 },
+      9: { halign: 'center', fontStyle: 'bold', cellWidth: 16 },
+      10: { halign: 'center', cellWidth: 16 },
+      11: { halign: 'center', cellWidth: 20 },
+      12: { halign: 'center', cellWidth: 20 },
+    },
+    head: [[
+      '#',
+      'CDC / SNP Facility',
+      'Barangay',
+      'CDW / Worker',
+      'Orig',
+      'Add',
+      'Repl',
+      'Drop',
+      'M / F',
+      'Active',
+      'At-Risk',
+      'BNIS Done',
+      'Feeding Days',
+    ]],
+    body: centerRows,
+  });
+
+  const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 150;
+  drawSignatories(doc, syntheticHeaderCenter, finalY);
+  drawPageFooter(doc, syntheticHeaderCenter);
+
+  const safeLgu = lguLabel.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '') || 'LGU';
+  const safeCycle = cycleYear.replace(/\s+/g, '');
+  const filename = `BNIS_LGU_Consolidated_${safeLgu}_${safeCycle}.pdf`;
+  const pdfBytes = doc.output('arraybuffer');
+  const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+  return { blobUrl: URL.createObjectURL(blob), filename, doc };
 }

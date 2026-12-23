@@ -27,10 +27,13 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
   const [washFacility, setWashFacility] = useState(initialCenter?.washFacility ?? true);
 
   const [preparedByName, setPreparedByName] = useState(initialCenter?.preparedByName || '');
+  const [preparedByTitle, setPreparedByTitle] = useState(initialCenter?.preparedByTitle || '');
   const [preparedByDate, setPreparedByDate] = useState(initialCenter?.preparedByDate || todayIsoDate());
   const [notedByName, setNotedByName] = useState(initialCenter?.notedByName || '');
+  const [notedByTitle, setNotedByTitle] = useState(initialCenter?.notedByTitle || '');
   const [notedByDate, setNotedByDate] = useState(initialCenter?.notedByDate || '');
   const [approvedByName, setApprovedByName] = useState(initialCenter?.approvedByName || '');
+  const [approvedByTitle, setApprovedByTitle] = useState(initialCenter?.approvedByTitle || '');
   const [approvedByDate, setApprovedByDate] = useState(initialCenter?.approvedByDate || '');
 
   const [lguOpen, setLguOpen] = useState(false);
@@ -94,10 +97,13 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
         communityGarden,
         washFacility,
         preparedByName: preparedByName.trim() || cdwName.trim(),
+        preparedByTitle: preparedByTitle.trim() || undefined,
         preparedByDate,
         notedByName: notedByName.trim(),
+        notedByTitle: notedByTitle.trim() || undefined,
         notedByDate,
         approvedByName: approvedByName.trim(),
+        approvedByTitle: approvedByTitle.trim() || undefined,
         approvedByDate,
         createdAt: initialCenter?.createdAt || now,
         updatedAt: now,
@@ -337,18 +343,28 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
 
           {/* Signatory Block */}
           <div className="pt-2 border-t border-[#CBD5E4] dark:border-[#2D394D]">
-            <p className="text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] mb-3">
+            <p className="text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] mb-1">
               Official Intake Sheet Signatory Block
+            </p>
+            <p className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC] mb-3">
+              Names and custom role titles are printed automatically on all official PDFs and Child Growth Cards.
             </p>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="space-y-2">
-                <label className={labelCls}>Prepared By (Name)</label>
+                <label className={labelCls}>Prepared By (Name &amp; Role)</label>
                 <input
                   type="text"
                   value={preparedByName}
                   onChange={(e) => setPreparedByName(e.target.value)}
                   className={inputCls}
-                  placeholder="CDW / SNP Worker"
+                  placeholder="CDW / SNP Worker Name"
+                />
+                <input
+                  type="text"
+                  value={preparedByTitle}
+                  onChange={(e) => setPreparedByTitle(e.target.value)}
+                  className={inputCls}
+                  placeholder="Role (e.g., CDW / SNP Worker)"
                 />
                 <input
                   type="date"
@@ -359,13 +375,20 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
               </div>
 
               <div className="space-y-2">
-                <label className={labelCls}>Noted By (C/MSWDO or Focal)</label>
+                <label className={labelCls}>Noted By (Name &amp; Role)</label>
                 <input
                   type="text"
                   value={notedByName}
                   onChange={(e) => setNotedByName(e.target.value)}
                   className={inputCls}
-                  placeholder="Name & designation"
+                  placeholder="Full name"
+                />
+                <input
+                  type="text"
+                  value={notedByTitle}
+                  onChange={(e) => setNotedByTitle(e.target.value)}
+                  className={inputCls}
+                  placeholder="Role (e.g., C/MSWDO / Punong Barangay)"
                 />
                 <input
                   type="date"
@@ -376,13 +399,20 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
               </div>
 
               <div className="space-y-2">
-                <label className={labelCls}>Approved By (Local Chief Exec / Head)</label>
+                <label className={labelCls}>Approved By (Name &amp; Role)</label>
                 <input
                   type="text"
                   value={approvedByName}
                   onChange={(e) => setApprovedByName(e.target.value)}
                   className={inputCls}
-                  placeholder="Name & designation"
+                  placeholder="Full name"
+                />
+                <input
+                  type="text"
+                  value={approvedByTitle}
+                  onChange={(e) => setApprovedByTitle(e.target.value)}
+                  className={inputCls}
+                  placeholder="Role (e.g., Municipal Mayor / Head)"
                 />
                 <input
                   type="date"

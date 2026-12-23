@@ -1,11 +1,12 @@
-import { AppSettings, BackupPayload, Center, ChildRecord, LocalSnapshot } from '../types/bnis';
+import { AppSettings, AttendanceRecord, BackupPayload, Center, ChildRecord, LocalSnapshot } from '../types/bnis';
 import { generateId } from '../utils/formatters';
 import { DEFAULT_UPDATE_FEED_URL } from '../utils/updater';
 
 const DB_NAME = 'BNISIntakeDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_CENTERS = 'centers';
 const STORE_CHILDREN = 'children';
+const STORE_ATTENDANCE = 'attendance';
 const STORE_SETTINGS = 'settings';
 const STORE_SNAPSHOTS = 'snapshots';
 
@@ -22,6 +23,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pinHash: null,
   pinSalt: null,
   lastBackupAt: null,
+  backupReminderDismissedAt: null,
+  helpLanguage: 'en',
   schemaVersion: DB_VERSION,
 };
 
@@ -41,6 +44,11 @@ function openIndexedDb(): Promise<IDBDatabase> {
         const childStore = db.createObjectStore(STORE_CHILDREN, { keyPath: 'id' });
         childStore.createIndex('by_centerId', 'centerId', { unique: false });
         childStore.createIndex('by_childCode', 'childCode', { unique: false });
+      }
+      if (!db.objectStoreNames.contains(STORE_ATTENDANCE)) {
+        const attendanceStore = db.createObjectStore(STORE_ATTENDANCE, { keyPath: 'id' });
+        attendanceStore.createIndex('by_centerId', 'centerId', { unique: false });
+        attendanceStore.createIndex('by_date', 'date', { unique: false });
       }
       if (!db.objectStoreNames.contains(STORE_SETTINGS)) {
         db.createObjectStore(STORE_SETTINGS, { keyPath: 'id' });
@@ -122,25 +130,28 @@ export const storageAdapter = {
       const dbPath = await window.bnisDesktop!.getDbPath();
       return { mode: 'SQLite (Windows Desktop)', location: dbPath };
     }
-    return { mode: 'IndexedDB (Offline PWA)', location: 'Browser Local IndexedDB (BNISIntakeDB v1)' };
+    return { mode: 'IndexedDB (Offline PWA)', location: 'Browser Local IndexedDB (BNISIntakeDB v2)' };
   },
 
   async loadAll(): Promise<{
     centers: Center[];
     children: ChildRecord[];
+    attendance: AttendanceRecord[];
     settings: AppSettings;
     snapshots: LocalSnapshot[];
   }> {
     if (this.isElectronDesktop()) {
-      const [centers, children, rawSettings, snapshots] = await Promise.all([
+      const [centers, children, attendance, rawSettings, snapshots] = await Promise.all([
         window.bnisDesktop!.getAllCenters(),
         window.bnisDesktop!.getAllChildren(),
+        window.bnisDesktop!.getAllAttendance ? window.bnisDesktop!.getAllAttendance() : Promise.resolve([]),
         window.bnisDesktop!.getSettings(),
         window.bnisDesktop!.getSnapshots(),
       ]);
       const mergedElectronSettings: AppSettings = {
         ...DEFAULT_SETTINGS,
         ...(rawSettings || {}),
+        schemaVersion: DB_VERSION,
       };
       if (!mergedElectronSettings.updateFeedUrl?.trim()) {
         mergedElectronSettings.updateFeedUrl = DEFAULT_UPDATE_FEED_URL;
@@ -148,25 +159,32 @@ export const storageAdapter = {
       return {
         centers,
         children,
+        attendance: attendance || [],
         settings: mergedElectronSettings,
         snapshots: snapshots.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
       };
     }
 
-    const [centers, children, settingsList, snapshots] = await Promise.all([
+    const [centers, children, attendance, settingsList, snapshots] = await Promise.all([
       idbGetAll<Center>(STORE_CENTERS),
       idbGetAll<ChildRecord>(STORE_CHILDREN),
+      idbGetAll<AttendanceRecord>(STORE_ATTENDANCE),
       idbGetAll<AppSettings>(STORE_SETTINGS),
       idbGetAll<LocalSnapshot>(STORE_SNAPSHOTS),
     ]);
 
-    const settings: AppSettings = { ...DEFAULT_SETTINGS, ...(settingsList[0] || {}) };
+    const settings: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      ...(settingsList[0] || {}),
+      schemaVersion: DB_VERSION,
+    };
     if (!settings.updateFeedUrl?.trim()) {
       settings.updateFeedUrl = DEFAULT_UPDATE_FEED_URL;
     }
     return {
       centers,
       children,
+      attendance: attendance || [],
       settings,
       snapshots: snapshots.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     };
@@ -180,7 +198,7 @@ export const storageAdapter = {
     await idbPut(STORE_CENTERS, center);
   },
 
-  async deleteCenter(centerId: string, childIds: string[]): Promise<void> {
+  async deleteCenter(centerId: string, childIds: string[], attendanceIds: string[] = []): Promise<void> {
     if (this.isElectronDesktop()) {
       await window.bnisDesktop!.deleteCenter(centerId);
       return;
@@ -188,6 +206,9 @@ export const storageAdapter = {
     await idbDelete(STORE_CENTERS, centerId);
     for (const cid of childIds) {
       await idbDelete(STORE_CHILDREN, cid);
+    }
+    for (const aid of attendanceIds) {
+      await idbDelete(STORE_ATTENDANCE, aid);
     }
   },
 
@@ -215,6 +236,26 @@ export const storageAdapter = {
     await idbDelete(STORE_CHILDREN, childId);
   },
 
+  async saveAttendance(record: AttendanceRecord): Promise<void> {
+    if (this.isElectronDesktop()) {
+      if (window.bnisDesktop!.saveAttendance) {
+        await window.bnisDesktop!.saveAttendance(record);
+      }
+      return;
+    }
+    await idbPut(STORE_ATTENDANCE, record);
+  },
+
+  async deleteAttendance(attendanceId: string): Promise<void> {
+    if (this.isElectronDesktop()) {
+      if (window.bnisDesktop!.deleteAttendance) {
+        await window.bnisDesktop!.deleteAttendance(attendanceId);
+      }
+      return;
+    }
+    await idbDelete(STORE_ATTENDANCE, attendanceId);
+  },
+
   async saveSettings(settings: AppSettings): Promise<void> {
     if (this.isElectronDesktop()) {
       await window.bnisDesktop!.saveSettings(settings);
@@ -223,7 +264,12 @@ export const storageAdapter = {
     await idbPut(STORE_SETTINGS, settings);
   },
 
-  async createSnapshot(reason: string, centers: Center[], children: ChildRecord[]): Promise<LocalSnapshot> {
+  async createSnapshot(
+    reason: string,
+    centers: Center[],
+    children: ChildRecord[],
+    attendance: AttendanceRecord[] = []
+  ): Promise<LocalSnapshot> {
     const snapshot: LocalSnapshot = {
       id: generateId('snap'),
       createdAt: new Date().toISOString(),
@@ -236,6 +282,7 @@ export const storageAdapter = {
         exportedAt: new Date().toISOString(),
         centers,
         children,
+        attendance,
       },
     };
 
@@ -260,19 +307,23 @@ export const storageAdapter = {
     payload: BackupPayload,
     mode: 'merge' | 'replace',
     currentCenters: Center[],
-    currentChildren: ChildRecord[]
-  ): Promise<{ centers: Center[]; children: ChildRecord[] }> {
+    currentChildren: ChildRecord[],
+    currentAttendance: AttendanceRecord[] = []
+  ): Promise<{ centers: Center[]; children: ChildRecord[]; attendance: AttendanceRecord[] }> {
     // Create automatic safety snapshot before any restore/merge
     if (currentCenters.length > 0 || currentChildren.length > 0) {
-      await this.createSnapshot(`Pre-${mode} safety snapshot`, currentCenters, currentChildren);
+      await this.createSnapshot(`Pre-${mode} safety snapshot`, currentCenters, currentChildren, currentAttendance);
     }
 
+    const incomingAttendance = payload.attendance || [];
     let nextCenters: Center[];
     let nextChildren: ChildRecord[];
+    let nextAttendance: AttendanceRecord[];
 
     if (mode === 'replace') {
       nextCenters = payload.centers;
       nextChildren = payload.children;
+      nextAttendance = incomingAttendance;
     } else {
       const centerMap = new Map(currentCenters.map((c) => [c.id, c]));
       for (const inc of payload.centers) {
@@ -282,17 +333,23 @@ export const storageAdapter = {
       for (const inc of payload.children) {
         childMap.set(inc.id, inc);
       }
+      const attMap = new Map(currentAttendance.map((a) => [a.id, a]));
+      for (const inc of incomingAttendance) {
+        attMap.set(inc.id, inc);
+      }
       nextCenters = Array.from(centerMap.values());
       nextChildren = Array.from(childMap.values());
+      nextAttendance = Array.from(attMap.values());
     }
 
     if (this.isElectronDesktop()) {
-      await window.bnisDesktop!.replaceAllData(nextCenters, nextChildren);
+      await window.bnisDesktop!.replaceAllData(nextCenters, nextChildren, nextAttendance);
     } else {
       await idbReplaceStore(STORE_CENTERS, nextCenters);
       await idbReplaceStore(STORE_CHILDREN, nextChildren);
+      await idbReplaceStore(STORE_ATTENDANCE, nextAttendance);
     }
 
-    return { centers: nextCenters, children: nextChildren };
+    return { centers: nextCenters, children: nextChildren, attendance: nextAttendance };
   },
 };

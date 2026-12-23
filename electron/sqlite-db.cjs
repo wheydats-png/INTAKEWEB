@@ -104,6 +104,20 @@ function initDatabase() {
         PRAGMA user_version = 1;
       `);
     }
+    if (db.getVersion() < 2) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS attendance (
+          id TEXT PRIMARY KEY,
+          center_id TEXT NOT NULL,
+          date TEXT NOT NULL,
+          data TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_attendance_center ON attendance(center_id);
+        CREATE INDEX IF NOT EXISTS idx_attendance_date ON attendance(date);
+        PRAGMA user_version = 2;
+      `);
+    }
     return;
   }
 
@@ -113,11 +127,12 @@ function initDatabase() {
   if (fs.existsSync(dbFilePath)) {
     try {
       jsonState = JSON.parse(fs.readFileSync(dbFilePath, 'utf8'));
+      if (!Array.isArray(jsonState.attendance)) jsonState.attendance = [];
     } catch {
-      jsonState = { centers: [], children: [], settings: null, snapshots: [] };
+      jsonState = { centers: [], children: [], attendance: [], settings: null, snapshots: [] };
     }
   } else {
-    jsonState = { centers: [], children: [], settings: null, snapshots: [] };
+    jsonState = { centers: [], children: [], attendance: [], settings: null, snapshots: [] };
     saveJsonAtomic();
   }
 }
@@ -153,9 +168,11 @@ module.exports = {
     if (mode === 'json') {
       jsonState.centers = jsonState.centers.filter((c) => c.id !== centerId);
       jsonState.children = jsonState.children.filter((ch) => ch.centerId !== centerId);
+      jsonState.attendance = (jsonState.attendance || []).filter((a) => a.centerId !== centerId);
       saveJsonAtomic();
       return;
     }
+    db.run('DELETE FROM attendance WHERE center_id = ?', centerId);
     db.run('DELETE FROM children WHERE center_id = ?', centerId);
     db.run('DELETE FROM centers WHERE id = ?', centerId);
   },
@@ -216,6 +233,39 @@ module.exports = {
     }
     db.run('DELETE FROM children WHERE id = ?', childId);
   },
+  getAllAttendance() {
+    initDatabase();
+    if (mode === 'json') return jsonState.attendance || [];
+    return db.all('SELECT data FROM attendance ORDER BY date DESC').map((r) => JSON.parse(r.data));
+  },
+  saveAttendance(record) {
+    initDatabase();
+    if (mode === 'json') {
+      jsonState.attendance = [
+        ...(jsonState.attendance || []).filter((a) => a.id !== record.id),
+        record,
+      ];
+      saveJsonAtomic();
+      return;
+    }
+    db.run(
+      'INSERT OR REPLACE INTO attendance (id, center_id, date, data, updated_at) VALUES (?, ?, ?, ?, ?)',
+      record.id,
+      record.centerId,
+      record.date,
+      JSON.stringify(record),
+      record.updatedAt || new Date().toISOString()
+    );
+  },
+  deleteAttendance(attendanceId) {
+    initDatabase();
+    if (mode === 'json') {
+      jsonState.attendance = (jsonState.attendance || []).filter((a) => a.id !== attendanceId);
+      saveJsonAtomic();
+      return;
+    }
+    db.run('DELETE FROM attendance WHERE id = ?', attendanceId);
+  },
   getSettings() {
     initDatabase();
     if (mode === 'json') return jsonState.settings;
@@ -252,16 +302,19 @@ module.exports = {
       JSON.stringify(snapshot)
     );
   },
-  replaceAllData(centers, children) {
+  replaceAllData(centers, children, attendance = []) {
     initDatabase();
+    const safeAttendance = Array.isArray(attendance) ? attendance : [];
     if (mode === 'json') {
       jsonState.centers = centers;
       jsonState.children = children;
+      jsonState.attendance = safeAttendance;
       saveJsonAtomic();
       return;
     }
     db.exec('BEGIN');
     try {
+      db.run('DELETE FROM attendance');
       db.run('DELETE FROM children');
       db.run('DELETE FROM centers');
       for (const c of centers) {
@@ -280,6 +333,16 @@ module.exports = {
           ch.childCode,
           JSON.stringify(ch),
           ch.updatedAt || new Date().toISOString()
+        );
+      }
+      for (const att of safeAttendance) {
+        db.run(
+          'INSERT OR REPLACE INTO attendance (id, center_id, date, data, updated_at) VALUES (?, ?, ?, ?, ?)',
+          att.id,
+          att.centerId,
+          att.date,
+          JSON.stringify(att),
+          att.updatedAt || new Date().toISOString()
         );
       }
       db.exec('COMMIT');

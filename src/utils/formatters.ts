@@ -1,4 +1,13 @@
-import { AuditIssue, BeneficiaryType, Center, ChildRecord, DuplicateMatch } from '../types/bnis';
+import {
+  AuditIssue,
+  BeneficiaryType,
+  Center,
+  ChildRecord,
+  CrossCenterDuplicatePair,
+  DuplicateMatch,
+  DuplicateMatchReason,
+  ReferralStatus,
+} from '../types/bnis';
 
 const MONTH_NAMES_UPPER = [
   'JANUARY',
@@ -215,34 +224,186 @@ export function auditCenterCompleteness(children: ChildRecord[]): AuditIssue[] {
   return issues;
 }
 
+export function normalizePsn(psn: string | null | undefined): string {
+  if (!psn) return '';
+  return psn.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+}
+
+function levenshteinDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  const curr = new Array<number>(b.length + 1);
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j <= b.length; j++) prev[j] = curr[j];
+  }
+  return prev[b.length];
+}
+
+export function duplicateReasonLabel(reason: DuplicateMatchReason): string {
+  switch (reason) {
+    case 'SAME_PSN':
+      return 'Same PhilSys PSN';
+    case 'SAME_NAME_DOB':
+      return 'Same Name & DOB';
+    case 'SIMILAR_NAME_DOB':
+      return 'Similar Name & Same DOB';
+  }
+}
+
+export function referralStatusLabel(status?: ReferralStatus): string {
+  switch (status) {
+    case 'PENDING':
+      return 'Pending Referral';
+    case 'UNDER_CARE':
+      return 'Under BHS / RHU Care';
+    case 'RECOVERED':
+      return 'Recovered / Normalized';
+    default:
+      return 'No Referral Logged';
+  }
+}
+
+export function nextCycleYearLabel(cycleYear: string): string {
+  const match = cycleYear.match(/(\d{4})/);
+  if (match) {
+    const nextYr = parseInt(match[1], 10) + 1;
+    return cycleYear.replace(match[1], String(nextYr));
+  }
+  return 'CY 2027';
+}
+
 export function findDuplicateChildren(
   firstName: string,
   lastName: string,
   dob: string,
   allChildren: ChildRecord[],
   centers: Center[],
-  excludeChildId?: string
+  excludeChildId?: string,
+  childPsn?: string
 ): DuplicateMatch[] {
   const f = firstName.trim().toLowerCase().replace(/\s+/g, ' ');
   const l = lastName.trim().toLowerCase().replace(/\s+/g, ' ');
   const d = dob.trim();
-  if (!f || !l || !d) return [];
+  const normPsn = normalizePsn(childPsn);
+  const hasPsn = normPsn.length >= 6;
+  const hasNameDob = Boolean(f && l && d);
+
+  if (!hasPsn && !hasNameDob) return [];
 
   const centerMap = new Map(centers.map((ct) => [ct.id, ct.facilityName]));
   const matches: DuplicateMatch[] = [];
 
   for (const child of allChildren) {
     if (excludeChildId && child.id === excludeChildId) continue;
-    const cf = child.firstName.trim().toLowerCase().replace(/\s+/g, ' ');
-    const cl = child.lastName.trim().toLowerCase().replace(/\s+/g, ' ');
-    if (cf === f && cl === l && child.dob === d) {
-      matches.push({
-        existingChild: child,
-        centerName: centerMap.get(child.centerId) || 'Unknown Center',
-      });
+
+    // 1. Exact PhilSys PSN match (highest confidence — even across different spellings/centers)
+    if (hasPsn) {
+      const existingPsn = normalizePsn(child.childPsn);
+      if (existingPsn.length >= 6 && existingPsn === normPsn) {
+        matches.push({
+          existingChild: child,
+          centerName: centerMap.get(child.centerId) || 'Unknown Center',
+          matchReason: 'SAME_PSN',
+        });
+        continue;
+      }
+    }
+
+    // 2. Exact Name + DOB or close spelling match with same DOB
+    if (hasNameDob && child.dob === d) {
+      const cf = child.firstName.trim().toLowerCase().replace(/\s+/g, ' ');
+      const cl = child.lastName.trim().toLowerCase().replace(/\s+/g, ' ');
+      if (cf === f && cl === l) {
+        matches.push({
+          existingChild: child,
+          centerName: centerMap.get(child.centerId) || 'Unknown Center',
+          matchReason: 'SAME_NAME_DOB',
+        });
+      } else if (
+        cf.length >= 2 &&
+        cl.length >= 2 &&
+        f.length >= 2 &&
+        l.length >= 2 &&
+        levenshteinDistance(`${f} ${l}`, `${cf} ${cl}`) <= 2
+      ) {
+        matches.push({
+          existingChild: child,
+          centerName: centerMap.get(child.centerId) || 'Unknown Center',
+          matchReason: 'SIMILAR_NAME_DOB',
+        });
+      }
     }
   }
   return matches;
+}
+
+/**
+ * Scans a list of children across centers to find all duplicate pairs (Same PhilSys PSN, Same Name+DOB, or Similar Name+DOB).
+ */
+export function auditAllDuplicates(
+  allChildren: ChildRecord[],
+  centers: Center[],
+  scopeCenterId?: string
+): CrossCenterDuplicatePair[] {
+  const centerMap = new Map(centers.map((ct) => [ct.id, ct.facilityName]));
+  const pairs: CrossCenterDuplicatePair[] = [];
+  const seenKeys = new Set<string>();
+
+  for (let i = 0; i < allChildren.length; i++) {
+    const a = allChildren[i];
+    const aPsn = normalizePsn(a.childPsn);
+    const af = a.firstName.trim().toLowerCase().replace(/\s+/g, ' ');
+    const al = a.lastName.trim().toLowerCase().replace(/\s+/g, ' ');
+
+    for (let j = i + 1; j < allChildren.length; j++) {
+      const b = allChildren[j];
+      if (scopeCenterId && a.centerId !== scopeCenterId && b.centerId !== scopeCenterId) {
+        continue;
+      }
+      const key = a.id < b.id ? `${a.id}__${b.id}` : `${b.id}__${a.id}`;
+      if (seenKeys.has(key)) continue;
+
+      let matchReason: DuplicateMatchReason | null = null;
+      const bPsn = normalizePsn(b.childPsn);
+      if (aPsn.length >= 6 && bPsn.length >= 6 && aPsn === bPsn) {
+        matchReason = 'SAME_PSN';
+      } else if (a.dob && a.dob === b.dob && af && al) {
+        const bf = b.firstName.trim().toLowerCase().replace(/\s+/g, ' ');
+        const bl = b.lastName.trim().toLowerCase().replace(/\s+/g, ' ');
+        if (af === bf && al === bl) {
+          matchReason = 'SAME_NAME_DOB';
+        } else if (
+          af.length >= 2 &&
+          al.length >= 2 &&
+          bf.length >= 2 &&
+          bl.length >= 2 &&
+          levenshteinDistance(`${af} ${al}`, `${bf} ${bl}`) <= 2
+        ) {
+          matchReason = 'SIMILAR_NAME_DOB';
+        }
+      }
+
+      if (matchReason) {
+        seenKeys.add(key);
+        pairs.push({
+          id: key,
+          childA: a,
+          centerAName: centerMap.get(a.centerId) || 'Unknown Center',
+          childB: b,
+          centerBName: centerMap.get(b.centerId) || 'Unknown Center',
+          matchReason,
+        });
+      }
+    }
+  }
+  return pairs;
 }
 
 /**

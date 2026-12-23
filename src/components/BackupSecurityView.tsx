@@ -41,6 +41,7 @@ import { BatangNutriCareLogo } from './BatangNutriCareLogo';
 interface BackupSecurityViewProps {
   centers: Center[];
   childrenRecords: ChildRecord[];
+  attendanceCount?: number;
   settings: AppSettings;
   snapshots: LocalSnapshot[];
   appVersion: string;
@@ -59,6 +60,7 @@ interface BackupSecurityViewProps {
 export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
   centers,
   childrenRecords,
+  attendanceCount = 0,
   settings,
   snapshots,
   appVersion,
@@ -675,7 +677,8 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
             </p>
             <p className="text-xs font-mono-num text-[#4B5669] dark:text-[#9AA7BC] mt-1.5">
               Currently stored: <strong className="text-[#141923] dark:text-[#EDF2FA]">{centers.length} centers</strong> ·{' '}
-              <strong className="text-[#141923] dark:text-[#EDF2FA]">{childrenRecords.length} children</strong>
+              <strong className="text-[#141923] dark:text-[#EDF2FA]">{childrenRecords.length} children</strong> ·{' '}
+              <strong className="text-[#141923] dark:text-[#EDF2FA]">{attendanceCount} feeding logs</strong>
               {settings.lastBackupAt && ` · Last JSON backup: ${new Date(settings.lastBackupAt).toLocaleString()}`}
             </p>
           </div>
@@ -744,7 +747,10 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
                   Validated Backup Ready to Restore
                 </p>
                 <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] mt-0.5 font-mono-num">
-                  Contains {pendingImport.centers.length} center(s) and {pendingImport.children.length} child record(s)
+                  Contains {pendingImport.centers.length} center(s), {pendingImport.children.length} child record(s)
+                  {pendingImport.attendance && pendingImport.attendance.length > 0
+                    ? `, and ${pendingImport.attendance.length} feeding log(s)`
+                    : ''}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">

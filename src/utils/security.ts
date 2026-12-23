@@ -1,4 +1,4 @@
-import { AppSettings, BackupPayload, BeneficiaryType, Center, ChildRecord, FacilityCategory, PaperSize, Sex, WeighingEntry } from '../types/bnis';
+import { AppSettings, AttendanceRecord, BackupPayload, BeneficiaryType, Center, ChildRecord, FacilityCategory, HelpLanguage, PaperSize, ReferralStatus, Sex, WeighingEntry } from '../types/bnis';
 
 const ALLOWED_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const MAX_LOGO_FILE_BYTES = 2 * 1024 * 1024; // 2 MB
@@ -217,10 +217,13 @@ function sanitizeCenter(raw: unknown): Center | null {
     communityGarden: asCleanBool(r.communityGarden),
     washFacility: asCleanBool(r.washFacility),
     preparedByName: asCleanStr(r.preparedByName, 120),
+    preparedByTitle: asCleanStr(r.preparedByTitle, 120) || undefined,
     preparedByDate: asCleanStr(r.preparedByDate, 20),
     notedByName: asCleanStr(r.notedByName, 120),
+    notedByTitle: asCleanStr(r.notedByTitle, 120) || undefined,
     notedByDate: asCleanStr(r.notedByDate, 20),
     approvedByName: asCleanStr(r.approvedByName, 120),
+    approvedByTitle: asCleanStr(r.approvedByTitle, 120) || undefined,
     approvedByDate: asCleanStr(r.approvedByDate, 20),
     createdAt: asCleanStr(r.createdAt, 40, now) || now,
     updatedAt: asCleanStr(r.updatedAt, 40, now) || now,
@@ -238,6 +241,12 @@ function sanitizeChild(raw: unknown): ChildRecord | null {
   const beneficiaryType: BeneficiaryType = validTypes.includes(r.beneficiaryType as BeneficiaryType)
     ? (r.beneficiaryType as BeneficiaryType)
     : 'ORIGINAL';
+  const validReferralStatuses: ReferralStatus[] = ['NONE', 'PENDING', 'UNDER_CARE', 'RECOVERED'];
+  const referralStatus: ReferralStatus | undefined = validReferralStatuses.includes(
+    r.referralStatus as ReferralStatus
+  )
+    ? (r.referralStatus as ReferralStatus)
+    : undefined;
   const sex: Sex = r.sex === 'F' ? 'F' : 'M';
   const parentSex: Sex = r.parentSex === 'M' ? 'M' : 'F';
   const pesModules = Array.isArray(r.pesModules)
@@ -290,7 +299,39 @@ function sanitizeChild(raw: unknown): ChildRecord | null {
     baseline: asCleanWeighing(r.baseline),
     midline90: asCleanWeighing(r.midline90),
     endline180: asCleanWeighing(r.endline180),
+    referralStatus,
+    referralDate: asCleanStr(r.referralDate, 20) || undefined,
+    referralFacility: asCleanStr(r.referralFacility, 140) || undefined,
+    referralNotes: asCleanStr(r.referralNotes, 400) || undefined,
     createdAt: asCleanStr(r.createdAt, 40, now) || now,
+    updatedAt: asCleanStr(r.updatedAt, 40, now) || now,
+  };
+}
+
+function sanitizeAttendance(raw: unknown): AttendanceRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = asCleanStr(r.id, 120).trim();
+  const centerId = asCleanStr(r.centerId, 80).trim();
+  const date = asCleanStr(r.date, 20).trim();
+  if (!id || !centerId || !date) return null;
+  const presentChildIds = Array.isArray(r.presentChildIds)
+    ? Array.from(
+        new Set(
+          r.presentChildIds
+            .filter((cid): cid is string => typeof cid === 'string' && cid.trim().length > 0)
+            .map((cid) => cid.slice(0, 80))
+        )
+      )
+    : [];
+  const now = new Date().toISOString();
+  return {
+    id,
+    centerId,
+    date,
+    mealType: asCleanStr(r.mealType, 80, 'Hotmeal and Milk') || 'Hotmeal and Milk',
+    presentChildIds,
+    notes: asCleanStr(r.notes, 300),
     updatedAt: asCleanStr(r.updatedAt, 40, now) || now,
   };
 }
@@ -324,6 +365,9 @@ export function parseAndSanitizeBackupFile(
 
   const centers = parsed.centers.map(sanitizeCenter).filter((c): c is Center => c !== null);
   const children = parsed.children.map(sanitizeChild).filter((c): c is ChildRecord => c !== null);
+  const attendance = Array.isArray(parsed.attendance)
+    ? parsed.attendance.map(sanitizeAttendance).filter((a): a is AttendanceRecord => a !== null)
+    : [];
 
   let safeSettings: Partial<AppSettings> | undefined;
   if (parsed.settings && typeof parsed.settings === 'object') {
@@ -331,6 +375,9 @@ export function parseAndSanitizeBackupFile(
     safeSettings = {};
     if (s.defaultPaperSize === 'legal' || s.defaultPaperSize === 'folio' || s.defaultPaperSize === 'a4') {
       safeSettings.defaultPaperSize = s.defaultPaperSize as PaperSize;
+    }
+    if (s.helpLanguage === 'en' || s.helpLanguage === 'tl') {
+      safeSettings.helpLanguage = s.helpLanguage as HelpLanguage;
     }
     if (s.customLogoDataUrl === null || isSafeRasterDataUrl(s.customLogoDataUrl)) {
       safeSettings.customLogoDataUrl = s.customLogoDataUrl as string | null;
@@ -350,6 +397,7 @@ export function parseAndSanitizeBackupFile(
       exportedAt: asCleanStr(parsed.exportedAt, 40, new Date().toISOString()),
       centers,
       children,
+      attendance,
       settings: safeSettings,
     },
   };

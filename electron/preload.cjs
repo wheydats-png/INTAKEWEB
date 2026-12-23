@@ -11,11 +11,15 @@ contextBridge.exposeInMainWorld('bnisDesktop', {
   saveChild: (child) => ipcRenderer.invoke('bnis:saveChild', child),
   saveChildrenBulk: (children) => ipcRenderer.invoke('bnis:saveChildrenBulk', children),
   deleteChild: (childId) => ipcRenderer.invoke('bnis:deleteChild', childId),
+  getAllAttendance: () => ipcRenderer.invoke('bnis:getAllAttendance'),
+  saveAttendance: (record) => ipcRenderer.invoke('bnis:saveAttendance', record),
+  deleteAttendance: (attendanceId) => ipcRenderer.invoke('bnis:deleteAttendance', attendanceId),
   getSettings: () => ipcRenderer.invoke('bnis:getSettings'),
   saveSettings: (settings) => ipcRenderer.invoke('bnis:saveSettings', settings),
   getSnapshots: () => ipcRenderer.invoke('bnis:getSnapshots'),
   saveSnapshot: (snapshot) => ipcRenderer.invoke('bnis:saveSnapshot', snapshot),
-  replaceAllData: (centers, children) => ipcRenderer.invoke('bnis:replaceAllData', centers, children),
+  replaceAllData: (centers, children, attendance) =>
+    ipcRenderer.invoke('bnis:replaceAllData', centers, children, attendance),
   checkForUpdates: (feedUrl) => ipcRenderer.invoke('bnis:checkForUpdates', feedUrl),
   downloadAndInstallUpdate: (downloadUrl) => ipcRenderer.invoke('bnis:downloadAndInstallUpdate', downloadUrl),
 });

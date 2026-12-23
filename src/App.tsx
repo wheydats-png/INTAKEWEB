@@ -3,10 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
+  BookOpen,
   Building2,
+  Download,
   FileText,
+  HardDrive,
   LayoutDashboard,
   Lock,
   Menu,
@@ -16,6 +20,7 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Settings,
   Sun,
   X,
@@ -29,17 +34,25 @@ import { ChildIntakeModal } from './components/ChildIntakeModal';
 import { CompletenessAuditModal } from './components/CompletenessAuditModal';
 import { DashboardView } from './components/DashboardView';
 import { DocumentStudioView } from './components/DocumentStudioView';
+import { FastBatchEncodingView } from './components/FastBatchEncodingView';
+import { FeedingAttendanceView } from './components/FeedingAttendanceView';
+import { HelpGuideModal } from './components/HelpGuideModal';
+import { LguReportsView } from './components/LguReportsView';
+import { NutritionRecoveryView } from './components/NutritionRecoveryView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PinLockScreen } from './components/PinLockScreen';
 import { QrScannerModal } from './components/QrScannerModal';
+import { RollForwardModal } from './components/RollForwardModal';
 import { buildSampleRegion12Center } from './data/sampleCenter';
 import { DEFAULT_SETTINGS, storageAdapter } from './storage/storageAdapter';
 import {
   AppSettings,
+  AttendanceRecord,
   BackupPayload,
   BeneficiaryType,
   Center,
   ChildRecord,
+  HelpLanguage,
   LocalSnapshot,
   SystemUpdateCheckResult,
 } from './types/bnis';
@@ -47,7 +60,17 @@ import { beneficiaryTypeLabel, formatChildIntakeName } from './utils/formatters'
 import { PdfDocumentType, generateOfficialPdf } from './utils/pdfStudio';
 import { APP_VERSION, checkForSystemUpdates } from './utils/updater';
 
-type WorkspaceView = 'DASHBOARD' | 'ROSTER' | 'BATCH_WEIGHING' | 'BNIS_TRACKER' | 'DOCUMENT_STUDIO' | 'BACKUP';
+type WorkspaceView =
+  | 'DASHBOARD'
+  | 'ROSTER'
+  | 'BATCH_WEIGHING'
+  | 'FAST_BATCH'
+  | 'FEEDING_ATTENDANCE'
+  | 'NUTRITION_RECOVERY'
+  | 'BNIS_TRACKER'
+  | 'LGU_REPORTS'
+  | 'DOCUMENT_STUDIO'
+  | 'BACKUP';
 
 interface ConfirmDialogState {
   title: string;
@@ -57,10 +80,16 @@ interface ConfirmDialogState {
   onConfirm: () => Promise<void> | void;
 }
 
+interface UndoToastState {
+  message: string;
+  onUndo: () => Promise<void> | void;
+}
+
 export default function App() {
   const [loading, setLoading] = useState(true);
   const [centers, setCenters] = useState<Center[]>([]);
   const [childrenRecords, setChildrenRecords] = useState<ChildRecord[]>([]);
+  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [snapshots, setSnapshots] = useState<LocalSnapshot[]>([]);
   const [pinUnlocked, setPinUnlocked] = useState(false);
@@ -68,6 +97,7 @@ export default function App() {
   const [appVersion, setAppVersion] = useState<string>(APP_VERSION);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateState, setUpdateState] = useState<SystemUpdateCheckResult | null>(null);
+  const startupUpdateCheckedRef = useRef(false);
 
   const [view, setView] = useState<WorkspaceView>('DASHBOARD');
   const [activeCenterId, setActiveCenterId] = useState<string | null>(null);
@@ -92,13 +122,22 @@ export default function App() {
     defaultType: 'ORIGINAL',
     initialStep: 1,
   });
+  const [rollForwardCenter, setRollForwardCenter] = useState<Center | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
 
   const notify = useCallback((msg: string) => {
+    setUndoToast(null);
     setToast(msg);
+  }, []);
+
+  const notifyWithUndo = useCallback((message: string, onUndo: () => Promise<void> | void) => {
+    setToast(null);
+    setUndoToast({ message, onUndo });
   }, []);
 
   useEffect(() => {
@@ -107,6 +146,12 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  useEffect(() => {
+    if (!undoToast) return;
+    const t = setTimeout(() => setUndoToast(null), 8000);
+    return () => clearTimeout(t);
+  }, [undoToast]);
+
   // Initial Offline DB Boot & Desktop Version Read
   useEffect(() => {
     let mounted = true;
@@ -114,6 +159,7 @@ export default function App() {
       if (!mounted) return;
       setCenters(data.centers);
       setChildrenRecords(data.children);
+      setAttendanceRecords(data.attendance || []);
       setSettings(data.settings);
       setSnapshots(data.snapshots);
       if (!data.settings.pinEnabled) {
@@ -130,6 +176,29 @@ export default function App() {
       mounted = false;
     };
   }, []);
+
+  // Silent Auto-Check for GitHub Updates on Startup (throttled once every 6 hours when online)
+  useEffect(() => {
+    if (loading || startupUpdateCheckedRef.current) return;
+    startupUpdateCheckedRef.current = true;
+
+    const SIX_HOURS_MS = 6 * 3600 * 1000;
+    const lastCheck = settings.lastUpdateCheckAt ? Date.parse(settings.lastUpdateCheckAt) : 0;
+    const isDue = !lastCheck || Number.isNaN(lastCheck) || Date.now() - lastCheck > SIX_HOURS_MS;
+    if (!isDue || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+
+    const timer = setTimeout(() => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      void checkForSystemUpdates(settings.updateFeedUrl).then((result) => {
+        setUpdateState(result);
+        const nextSettings: AppSettings = { ...settings, lastUpdateCheckAt: result.checkedAt };
+        setSettings(nextSettings);
+        void storageAdapter.saveSettings(nextSettings);
+      });
+    }, 3000);
+
+    return () => clearTimeout(timer);
+  }, [loading, settings]);
 
   // Sync Tailwind v4 .dark class on <html>
   useEffect(() => {
@@ -151,12 +220,42 @@ export default function App() {
     [activeCenter, childrenRecords]
   );
 
+  const activeCenterAttendance = useMemo(
+    () => (activeCenter ? attendanceRecords.filter((a) => a.centerId === activeCenter.id) : []),
+    [activeCenter, attendanceRecords]
+  );
+
+  const isCenterSubView =
+    view === 'ROSTER' ||
+    view === 'BATCH_WEIGHING' ||
+    view === 'FAST_BATCH' ||
+    view === 'FEEDING_ATTENDANCE' ||
+    view === 'NUTRITION_RECOVERY' ||
+    view === 'BNIS_TRACKER';
+
+  // Automatic 7-Day Backup Reminder Strip
+  const showBackupReminder = useMemo(() => {
+    if (centers.length === 0 && childrenRecords.length === 0) return false;
+    const SEVEN_DAYS_MS = 7 * 24 * 3600 * 1000;
+    const now = Date.now();
+    const lastBackup = settings.lastBackupAt ? Date.parse(settings.lastBackupAt) : 0;
+    const needsBackup = !lastBackup || Number.isNaN(lastBackup) || now - lastBackup >= SEVEN_DAYS_MS;
+    if (!needsBackup) return false;
+    const dismissedAt = settings.backupReminderDismissedAt
+      ? Date.parse(settings.backupReminderDismissedAt)
+      : 0;
+    if (dismissedAt && !Number.isNaN(dismissedAt) && now - dismissedAt < SEVEN_DAYS_MS) {
+      return false;
+    }
+    return true;
+  }, [centers.length, childrenRecords.length, settings.lastBackupAt, settings.backupReminderDismissedAt]);
+
   // Desktop Keyboard Shortcuts (Ctrl+N New Child/Center)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
         e.preventDefault();
-        if (activeCenter && (view === 'ROSTER' || view === 'BATCH_WEIGHING' || view === 'BNIS_TRACKER')) {
+        if (activeCenter && isCenterSubView) {
           setChildModalState({
             open: true,
             editing: null,
@@ -171,7 +270,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeCenter, view]);
+  }, [activeCenter, isCenterSubView]);
 
   // Persistence Handlers
   const handleUpdateSettings = async (patch: Partial<AppSettings>) => {
@@ -215,14 +314,18 @@ export default function App() {
     const childCount = childrenRecords.filter((c) => c.centerId === center.id).length;
     setConfirmDialog({
       title: `Delete ${center.facilityName}?`,
-      message: `This permanently removes this center and all ${childCount} encoded beneficiary record(s) inside it. You can export a JSON backup first if needed.`,
+      message: `This permanently removes this center, all ${childCount} encoded beneficiary record(s), and its feeding logs. You can export a JSON backup first if needed.`,
       confirmLabel: 'Delete Center',
       danger: true,
       onConfirm: async () => {
         const childIds = childrenRecords.filter((c) => c.centerId === center.id).map((c) => c.id);
-        await storageAdapter.deleteCenter(center.id, childIds);
+        const attendanceIds = attendanceRecords
+          .filter((a) => a.centerId === center.id)
+          .map((a) => a.id);
+        await storageAdapter.deleteCenter(center.id, childIds, attendanceIds);
         setCenters((prev) => prev.filter((c) => c.id !== center.id));
         setChildrenRecords((prev) => prev.filter((c) => c.centerId !== center.id));
+        setAttendanceRecords((prev) => prev.filter((a) => a.centerId !== center.id));
         if (activeCenterId === center.id) {
           setActiveCenterId(null);
           setView('DASHBOARD');
@@ -242,14 +345,19 @@ export default function App() {
     notify(`Saved ${formatChildIntakeName(child)} (${beneficiaryTypeLabel(child.beneficiaryType)})`);
   };
 
-  const handleSaveChildrenBulk = async (updated: ChildRecord[]) => {
-    await storageAdapter.saveChildrenBulk(updated);
-    const map = new Map(updated.map((u) => [u.id, u]));
-    setChildrenRecords((prev) => prev.map((c) => map.get(c.id) || c));
-    notify(`Saved measurements for ${updated.length} child record(s).`);
+  const handleSaveChildrenBulk = async (records: ChildRecord[]) => {
+    await storageAdapter.saveChildrenBulk(records);
+    const map = new Map(records.map((u) => [u.id, u]));
+    setChildrenRecords((prev) => {
+      const existingIds = new Set(prev.map((c) => c.id));
+      const added = records.filter((u) => !existingIds.has(u.id));
+      return [...prev.map((c) => map.get(c.id) || c), ...added];
+    });
+    notify(`Saved ${records.length} child record(s).`);
   };
 
   const handleChangeChildStatus = async (child: ChildRecord, nextType: BeneficiaryType) => {
+    const previousChild = child;
     const updated: ChildRecord = {
       ...child,
       beneficiaryType: nextType,
@@ -257,7 +365,20 @@ export default function App() {
     };
     await storageAdapter.saveChild(updated);
     setChildrenRecords((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-    notify(`Moved ${formatChildIntakeName(child)} to ${beneficiaryTypeLabel(nextType)} list.`);
+    notifyWithUndo(
+      `Moved ${formatChildIntakeName(child)} to ${beneficiaryTypeLabel(nextType)} list.`,
+      async () => {
+        await storageAdapter.saveChild(previousChild);
+        setChildrenRecords((prev) =>
+          prev.map((c) => (c.id === previousChild.id ? previousChild : c))
+        );
+        notify(
+          `Restored ${formatChildIntakeName(previousChild)} to ${beneficiaryTypeLabel(
+            previousChild.beneficiaryType
+          )} list.`
+        );
+      }
+    );
   };
 
   const handleToggleBnisEncoded = async (child: ChildRecord) => {
@@ -271,18 +392,55 @@ export default function App() {
   };
 
   const handleDeleteChild = (child: ChildRecord) => {
+    const deletedChild = child;
     setConfirmDialog({
       title: 'Delete Beneficiary Record?',
       message: `Remove ${formatChildIntakeName(child)} (${child.childCode}) from this center masterlist?`,
       confirmLabel: 'Delete Record',
       danger: true,
       onConfirm: async () => {
-        await storageAdapter.deleteChild(child.id);
-        setChildrenRecords((prev) => prev.filter((c) => c.id !== child.id));
+        await storageAdapter.deleteChild(deletedChild.id);
+        setChildrenRecords((prev) => prev.filter((c) => c.id !== deletedChild.id));
         setConfirmDialog(null);
-        notify(`Deleted ${formatChildIntakeName(child)}.`);
+        notifyWithUndo(`Deleted ${formatChildIntakeName(deletedChild)}.`, async () => {
+          await storageAdapter.saveChild(deletedChild);
+          setChildrenRecords((prev) =>
+            prev.some((c) => c.id === deletedChild.id) ? prev : [...prev, deletedChild]
+          );
+          notify(`Restored ${formatChildIntakeName(deletedChild)}.`);
+        });
       },
     });
+  };
+
+  const handleSaveAttendance = async (record: AttendanceRecord) => {
+    await storageAdapter.saveAttendance(record);
+    setAttendanceRecords((prev) => {
+      const exists = prev.some((a) => a.id === record.id);
+      return exists ? prev.map((a) => (a.id === record.id ? record : a)) : [...prev, record];
+    });
+  };
+
+  const handleDeleteAttendance = async (attendanceId: string) => {
+    await storageAdapter.deleteAttendance(attendanceId);
+    setAttendanceRecords((prev) => prev.filter((a) => a.id !== attendanceId));
+  };
+
+  const handleRollForwardConfirm = async (newCenter: Center, clonedChildren: ChildRecord[]) => {
+    await storageAdapter.saveCenter(newCenter);
+    if (clonedChildren.length > 0) {
+      await storageAdapter.saveChildrenBulk(clonedChildren);
+    }
+    setCenters((prev) => [newCenter, ...prev]);
+    if (clonedChildren.length > 0) {
+      setChildrenRecords((prev) => [...prev, ...clonedChildren]);
+    }
+    setRollForwardCenter(null);
+    setActiveCenterId(newCenter.id);
+    setView('ROSTER');
+    notify(
+      `Rolled forward ${newCenter.facilityName} to ${newCenter.cycleYear} with ${clonedChildren.length} continuing child record(s).`
+    );
   };
 
   const handleLoadSampleCenter = async () => {
@@ -325,6 +483,7 @@ export default function App() {
       exportedAt: new Date().toISOString(),
       centers,
       children: childrenRecords,
+      attendance: attendanceRecords,
       settings: {
         defaultPaperSize: settings.defaultPaperSize,
         customLogoDataUrl: settings.customLogoDataUrl,
@@ -342,14 +501,21 @@ export default function App() {
     a.click();
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    void handleUpdateSettings({ lastBackupAt: payload.exportedAt });
-    notify('Exported full JSON backup.');
+    void handleUpdateSettings({ lastBackupAt: payload.exportedAt, backupReminderDismissedAt: null });
+    notify('Exported full JSON backup (including feeding logs).');
   };
 
   const handleImportBackup = async (payload: BackupPayload, mode: 'merge' | 'replace') => {
-    const res = await storageAdapter.importBackup(payload, mode, centers, childrenRecords);
+    const res = await storageAdapter.importBackup(
+      payload,
+      mode,
+      centers,
+      childrenRecords,
+      attendanceRecords
+    );
     setCenters(res.centers);
     setChildrenRecords(res.children);
+    setAttendanceRecords(res.attendance);
     const reloaded = await storageAdapter.loadAll();
     setSnapshots(reloaded.snapshots);
     const settingsPatch: Partial<AppSettings> = {};
@@ -373,7 +539,7 @@ export default function App() {
   };
 
   const handleCreateSnapshot = async (reason: string) => {
-    await storageAdapter.createSnapshot(reason, centers, childrenRecords);
+    await storageAdapter.createSnapshot(reason, centers, childrenRecords, attendanceRecords);
     const reloaded = await storageAdapter.loadAll();
     setSnapshots(reloaded.snapshots);
     notify('Local recovery snapshot created.');
@@ -413,10 +579,18 @@ export default function App() {
     switch (view) {
       case 'DASHBOARD':
         return 'Centers Dashboard';
+      case 'LGU_REPORTS':
+        return 'LGU Consolidated Reports';
       case 'ROSTER':
         return `Centers / ${activeCenter?.facilityName || 'Roster'}`;
       case 'BATCH_WEIGHING':
         return `${activeCenter?.facilityName || 'Center'} / Batch Weighing`;
+      case 'FAST_BATCH':
+        return `${activeCenter?.facilityName || 'Center'} / Fast Batch Entry`;
+      case 'FEEDING_ATTENDANCE':
+        return `${activeCenter?.facilityName || 'Center'} / 120-Day Feeding Tracker`;
+      case 'NUTRITION_RECOVERY':
+        return `${activeCenter?.facilityName || 'Center'} / Nutrition Recovery & Referrals`;
       case 'BNIS_TRACKER':
         return `${activeCenter?.facilityName || 'Center'} / BNIS Portal Tracker`;
       case 'DOCUMENT_STUDIO':
@@ -470,6 +644,7 @@ export default function App() {
         {(
           [
             { id: 'DASHBOARD', label: 'Centers Dashboard', icon: LayoutDashboard },
+            { id: 'LGU_REPORTS', label: 'LGU Reports', icon: BarChart3 },
             { id: 'DOCUMENT_STUDIO', label: 'Document Studio', icon: FileText },
             { id: 'BACKUP', label: 'Settings & Security', icon: Settings },
           ] as { id: WorkspaceView; label: string; icon: React.ComponentType<{ className?: string }> }[]
@@ -516,6 +691,20 @@ export default function App() {
           {(!sidebarCollapsed || mobile) && <span className="truncate">QR Weighing Scanner</span>}
         </button>
 
+        {/* Bilingual CDW Quick-Start Help Guide */}
+        <button
+          type="button"
+          onClick={() => {
+            setHelpOpen(true);
+            setMobileMenuOpen(false);
+          }}
+          title="CDW Quick-Start Help Guide (English / Tagalog)"
+          className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] hover:text-[#141923] dark:hover:text-white whitespace-nowrap cursor-pointer"
+        >
+          <BookOpen className="w-4 h-4 shrink-0 text-[#2962B2] dark:text-[#8FB8FF]" />
+          {(!sidebarCollapsed || mobile) && <span className="truncate">Help Guide (EN / TL)</span>}
+        </button>
+
         {/* Encoded Centers Quick Switcher */}
         {(!sidebarCollapsed || mobile) && centers.length > 0 && (
           <div className="pt-4 mt-3 border-t border-[#CBD5E4]/70 dark:border-[#2D394D]">
@@ -524,7 +713,7 @@ export default function App() {
             </p>
             <div className="space-y-1">
               {centers.map((ct) => {
-                const isSelected = activeCenterId === ct.id && (view === 'ROSTER' || view === 'BATCH_WEIGHING' || view === 'BNIS_TRACKER');
+                const isSelected = activeCenterId === ct.id && isCenterSubView;
                 const cnt = childrenRecords.filter((c) => c.centerId === ct.id).length;
                 return (
                   <button
@@ -669,7 +858,7 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            {activeCenter && (view === 'ROSTER' || view === 'BATCH_WEIGHING' || view === 'BNIS_TRACKER') ? (
+            {activeCenter && isCenterSubView ? (
               <button
                 type="button"
                 onClick={() =>
@@ -699,6 +888,41 @@ export default function App() {
           </div>
         </header>
 
+        {/* Automatic 7-Day Backup Reminder Strip */}
+        {showBackupReminder && (
+          <div className="no-print px-4 sm:px-6 py-2.5 border-b border-[#CBD5E4] dark:border-[#2D394D] bg-[#FFF8EB] dark:bg-[#2A2112] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs text-[#6E4400] dark:text-[#FFCA6B]">
+              <HardDrive className="w-4 h-4 shrink-0" />
+              <span>
+                <strong>Backup Reminder:</strong>{' '}
+                {settings.lastBackupAt
+                  ? `Last JSON backup was saved on ${new Date(settings.lastBackupAt).toLocaleDateString()}.`
+                  : 'No JSON backup exported yet.'}{' '}
+                Save a copy to your USB flash drive to keep your center records safe.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleExportBackup}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#215195] cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export Backup Now
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void handleUpdateSettings({ backupReminderDismissedAt: new Date().toISOString() })
+                }
+                className="rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-3 py-1.5 text-xs font-medium text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] cursor-pointer"
+              >
+                Remind in 7 Days
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Active View Viewport */}
         <main className="flex-1 p-5 sm:p-6 max-w-[1600px] w-full mx-auto">
           {view === 'DASHBOARD' && (
@@ -719,6 +943,22 @@ export default function App() {
                 if (id) setActiveCenterId(id);
                 setView('DOCUMENT_STUDIO');
               }}
+              onOpenLguReports={() => setView('LGU_REPORTS')}
+              onRollForwardCenter={(ct) => setRollForwardCenter(ct)}
+            />
+          )}
+
+          {view === 'LGU_REPORTS' && (
+            <LguReportsView
+              centers={centers}
+              childrenRecords={childrenRecords}
+              attendanceRecords={attendanceRecords}
+              settings={settings}
+              onOpenCenter={(id) => {
+                setActiveCenterId(id);
+                setView('ROSTER');
+              }}
+              onNotify={notify}
             />
           )}
 
@@ -726,6 +966,7 @@ export default function App() {
             <CenterRosterView
               center={activeCenter}
               childrenRecords={activeCenterChildren}
+              attendanceDaysCount={activeCenterAttendance.length}
               onBack={() => setView('DASHBOARD')}
               onEditCenter={() => setCenterModalState({ open: true, editing: activeCenter })}
               onNewChild={(defaultType) =>
@@ -751,18 +992,59 @@ export default function App() {
                   open: true,
                   editing: null,
                   siblingTemplate: templateChild,
-                  defaultType: templateChild.beneficiaryType === 'DROP_OUT' ? 'ORIGINAL' : templateChild.beneficiaryType,
+                  defaultType:
+                    templateChild.beneficiaryType === 'DROP_OUT'
+                      ? 'ORIGINAL'
+                      : templateChild.beneficiaryType,
                   initialStep: 1,
                 })
               }
               onChangeStatus={handleChangeChildStatus}
               onDeleteChild={handleDeleteChild}
+              onOpenFastBatch={() => setView('FAST_BATCH')}
+              onOpenFeedingAttendance={() => setView('FEEDING_ATTENDANCE')}
+              onOpenRecovery={() => setView('NUTRITION_RECOVERY')}
               onOpenBatchWeighing={() => setView('BATCH_WEIGHING')}
               onOpenBnisTracker={() => setView('BNIS_TRACKER')}
               onOpenAudit={() => setAuditOpen(true)}
               onOpenQrScanner={() => setQrOpen(true)}
               onQuickPrintList={(t) => void handleQuickPrintList(t)}
               onOpenDocumentStudio={() => setView('DOCUMENT_STUDIO')}
+            />
+          )}
+
+          {view === 'FAST_BATCH' && activeCenter && (
+            <FastBatchEncodingView
+              center={activeCenter}
+              allCenters={centers}
+              allChildren={childrenRecords}
+              onSaveBulk={handleSaveChildrenBulk}
+              onBack={() => setView('ROSTER')}
+              onNotify={notify}
+            />
+          )}
+
+          {view === 'FEEDING_ATTENDANCE' && activeCenter && (
+            <FeedingAttendanceView
+              center={activeCenter}
+              childrenRecords={activeCenterChildren}
+              attendanceRecords={activeCenterAttendance}
+              settings={settings}
+              onSaveAttendance={handleSaveAttendance}
+              onDeleteAttendance={handleDeleteAttendance}
+              onBack={() => setView('ROSTER')}
+              onNotify={notify}
+            />
+          )}
+
+          {view === 'NUTRITION_RECOVERY' && activeCenter && (
+            <NutritionRecoveryView
+              center={activeCenter}
+              childrenRecords={activeCenterChildren}
+              settings={settings}
+              onSaveChild={handleSaveChild}
+              onBack={() => setView('ROSTER')}
+              onNotify={notify}
             />
           )}
 
@@ -796,6 +1078,7 @@ export default function App() {
               onChangeCenter={setActiveCenterId}
               onChangePaperSize={(size) => void handleUpdateSettings({ defaultPaperSize: size })}
               onOpenSettings={() => setView('BACKUP')}
+              onOpenLguReports={() => setView('LGU_REPORTS')}
               onNotify={notify}
             />
           )}
@@ -804,6 +1087,7 @@ export default function App() {
             <BackupSecurityView
               centers={centers}
               childrenRecords={childrenRecords}
+              attendanceCount={attendanceRecords.length}
               settings={settings}
               snapshots={snapshots}
               appVersion={appVersion}
@@ -853,10 +1137,31 @@ export default function App() {
         />
       )}
 
+      {rollForwardCenter && (
+        <RollForwardModal
+          center={rollForwardCenter}
+          centerChildren={childrenRecords.filter((c) => c.centerId === rollForwardCenter.id)}
+          allChildren={childrenRecords}
+          onClose={() => setRollForwardCenter(null)}
+          onConfirmRollForward={handleRollForwardConfirm}
+        />
+      )}
+
+      {helpOpen && (
+        <HelpGuideModal
+          language={(settings.helpLanguage || 'en') as HelpLanguage}
+          onChangeLanguage={(lang) => void handleUpdateSettings({ helpLanguage: lang })}
+          onClose={() => setHelpOpen(false)}
+        />
+      )}
+
       {auditOpen && activeCenter && (
         <CompletenessAuditModal
           centerName={activeCenter.facilityName}
           childrenRecords={activeCenterChildren}
+          allCenters={centers}
+          allChildren={childrenRecords}
+          activeCenterId={activeCenter.id}
           onFixChild={(childId, step) => {
             const target = activeCenterChildren.find((c) => c.id === childId);
             setAuditOpen(false);
@@ -927,8 +1232,27 @@ export default function App() {
         </div>
       )}
 
+      {/* Actionable 8-Second Undo Toast */}
+      {undoToast && (
+        <div className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 rounded-lg bg-[#141923] dark:bg-[#EDF2FA] text-white dark:text-[#141923] px-4 py-2.5 text-xs font-semibold shadow-xl">
+          <span>{undoToast.message}</span>
+          <button
+            type="button"
+            onClick={() => {
+              const fn = undoToast.onUndo;
+              setUndoToast(null);
+              void fn();
+            }}
+            className="inline-flex items-center gap-1 rounded-md bg-[#6B9E2E] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#5A8726] cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" />
+            Undo
+          </button>
+        </div>
+      )}
+
       {/* Toast Feedback */}
-      {toast && (
+      {toast && !undoToast && (
         <div className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-[#141923] dark:bg-[#EDF2FA] text-white dark:text-[#141923] px-4 py-2.5 text-xs font-semibold shadow-lg">
           {toast}
         </div>

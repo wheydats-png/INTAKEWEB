@@ -144,6 +144,17 @@ app.whenReady().then(() => {
     assertValidId(childId, 'childId');
     return db.deleteChild(childId);
   });
+  ipcMain.handle('bnis:getAllAttendance', () => db.getAllAttendance());
+  ipcMain.handle('bnis:saveAttendance', (_e, record) => {
+    assertValidObject(record, 'attendance');
+    assertValidId(record.id, 'attendance.id');
+    assertValidId(record.centerId, 'attendance.centerId');
+    return db.saveAttendance(record);
+  });
+  ipcMain.handle('bnis:deleteAttendance', (_e, attendanceId) => {
+    assertValidId(attendanceId, 'attendanceId');
+    return db.deleteAttendance(attendanceId);
+  });
   ipcMain.handle('bnis:getSettings', () => db.getSettings());
   ipcMain.handle('bnis:saveSettings', (_e, settings) => {
     assertValidObject(settings, 'settings');
@@ -155,11 +166,11 @@ app.whenReady().then(() => {
     assertValidId(snapshot.id, 'snapshot.id');
     return db.saveSnapshot(snapshot);
   });
-  ipcMain.handle('bnis:replaceAllData', (_e, centers, children) => {
+  ipcMain.handle('bnis:replaceAllData', (_e, centers, children, attendance) => {
     if (!Array.isArray(centers) || !Array.isArray(children)) {
       throw new Error('Invalid backup data payload');
     }
-    return db.replaceAllData(centers, children);
+    return db.replaceAllData(centers, children, Array.isArray(attendance) ? attendance : []);
   });
 
   // Safe HTTPS-only System Update Checker (defaults to built-in GitHub Releases feed)

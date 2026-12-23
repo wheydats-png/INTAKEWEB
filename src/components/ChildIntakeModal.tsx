@@ -8,9 +8,10 @@ import {
   MEAL_TYPE_OPTIONS,
   PES_MODULES,
 } from '../data/region12Lgus';
-import { BeneficiaryType, Center, ChildRecord, Sex, WeighingEntry } from '../types/bnis';
+import { BeneficiaryType, Center, ChildRecord, ReferralStatus, Sex, WeighingEntry } from '../types/bnis';
 import {
   calculateAgeInDays,
+  duplicateReasonLabel,
   findDuplicateChildren,
   formatAgeHuman,
   formatDswdDate,
@@ -114,6 +115,14 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
     initialChild?.endline180 || { date: '', heightCm: null, weightKg: null }
   );
 
+  // RHU / BHS Referral Follow-up
+  const [referralStatus, setReferralStatus] = useState<ReferralStatus>(
+    initialChild?.referralStatus || 'NONE'
+  );
+  const [referralDate, setReferralDate] = useState(initialChild?.referralDate || '');
+  const [referralFacility, setReferralFacility] = useState(initialChild?.referralFacility || '');
+  const [referralNotes, setReferralNotes] = useState(initialChild?.referralNotes || '');
+
   const [validationError, setValidationError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -142,8 +151,17 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
   );
 
   const duplicateMatches = useMemo(
-    () => findDuplicateChildren(firstName, lastName, dob, allChildren, allCenters, initialChild?.id),
-    [firstName, lastName, dob, allChildren, allCenters, initialChild?.id]
+    () =>
+      findDuplicateChildren(
+        firstName,
+        lastName,
+        dob,
+        allChildren,
+        allCenters,
+        initialChild?.id,
+        childPsn
+      ),
+    [firstName, lastName, dob, allChildren, allCenters, initialChild?.id, childPsn]
   );
 
   // Live WHO evaluations for the 3 stages
@@ -249,6 +267,10 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
         baseline,
         midline90,
         endline180,
+        referralStatus: referralStatus !== 'NONE' ? referralStatus : undefined,
+        referralDate: referralDate.trim() || undefined,
+        referralFacility: referralFacility.trim() || undefined,
+        referralNotes: referralNotes.trim() || undefined,
         createdAt: initialChild?.createdAt || now,
         updatedAt: now,
       };
@@ -462,13 +484,18 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
           {duplicateMatches.length > 0 && (
             <div className="rounded-lg border border-[#E05D3C]/50 bg-[#FFF0D1] dark:bg-[#3D2B0D] px-4 py-3 flex items-start gap-3">
               <AlertTriangle className="w-4 h-4 text-[#9C5900] dark:text-[#FFCA6B] shrink-0 mt-0.5" />
-              <div className="text-xs text-[#9C5900] dark:text-[#FFCA6B]">
+              <div className="text-xs text-[#9C5900] dark:text-[#FFCA6B] space-y-1">
                 <p className="font-bold">Possible Duplicate Child Detected Across Centers</p>
-                <p className="mt-0.5">
-                  A child with the same First Name, Last Name, and Date of Birth already exists in{' '}
-                  <strong>{duplicateMatches.map((m) => `${m.centerName} (${m.existingChild.childCode})`).join(', ')}</strong>.
-                  Verify before saving to avoid double counting.
-                </p>
+                <ul className="space-y-0.5 list-disc list-inside">
+                  {duplicateMatches.map((m) => (
+                    <li key={m.existingChild.id}>
+                      <strong>{duplicateReasonLabel(m.matchReason)}</strong> —{' '}
+                      {m.existingChild.firstName} {m.existingChild.lastName} ({m.existingChild.childCode}) in{' '}
+                      <strong>{m.centerName}</strong>
+                    </li>
+                  ))}
+                </ul>
+                <p>Verify before saving to avoid double counting across CDC / SNP centers.</p>
               </div>
             </div>
           )}
@@ -1030,6 +1057,65 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
                 evalEndline,
                 true
               )}
+
+              {/* RHU / BHS Referral Follow-up */}
+              <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] p-4 space-y-3">
+                <div>
+                  <h4 className="text-sm font-bold text-[#141923] dark:text-[#EDF2FA]">
+                    RHU / BHS Nutrition Referral Follow-Up (Optional)
+                  </h4>
+                  <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC]">
+                    Track Rural Health Unit or Barangay Health Station follow-up for underweight, stunted, or wasted children.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className={labelCls}>Referral Status</label>
+                    <select
+                      value={referralStatus}
+                      onChange={(e) => setReferralStatus(e.target.value as ReferralStatus)}
+                      className={inputCls}
+                    >
+                      <option value="NONE">No Referral Needed</option>
+                      <option value="PENDING">Pending Referral</option>
+                      <option value="REFERRED_RHU">Referred to RHU / BHS</option>
+                      <option value="UNDER_MONITORING">Under BNS / RHU Monitoring</option>
+                      <option value="RECOVERED">Recovered / Discharged</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className={labelCls}>Referral / Follow-Up Date</label>
+                    <input
+                      type="date"
+                      value={referralDate}
+                      onChange={(e) => setReferralDate(e.target.value)}
+                      className={`${inputCls} font-mono-num`}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>RHU / BHS Facility</label>
+                    <input
+                      type="text"
+                      value={referralFacility}
+                      onChange={(e) => setReferralFacility(e.target.value)}
+                      className={inputCls}
+                      placeholder="e.g., RHU Koronadal / BHS Zone III"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className={labelCls}>Follow-Up Notes / Action Taken</label>
+                  <input
+                    type="text"
+                    value={referralNotes}
+                    onChange={(e) => setReferralNotes(e.target.value)}
+                    className={inputCls}
+                    placeholder="e.g., Given micronutrient powder, scheduled re-weighing next month"
+                  />
+                </div>
+              </div>
             </div>
           )}
         </div>

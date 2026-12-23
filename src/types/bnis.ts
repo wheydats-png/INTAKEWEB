@@ -8,6 +8,10 @@ export type PaperSize = 'legal' | 'folio' | 'a4';
 
 export type ThemeMode = 'light' | 'dark';
 
+export type ReferralStatus = 'NONE' | 'PENDING' | 'UNDER_CARE' | 'RECOVERED';
+
+export type HelpLanguage = 'en' | 'tl';
+
 export interface WeighingEntry {
   date: string; // ISO YYYY-MM-DD or ''
   heightCm: number | null;
@@ -27,10 +31,13 @@ export interface Center {
   communityGarden: boolean;
   washFacility: boolean;
   preparedByName: string;
+  preparedByTitle?: string;
   preparedByDate: string; // ISO YYYY-MM-DD
   notedByName: string;
+  notedByTitle?: string;
   notedByDate: string;
   approvedByName: string;
+  approvedByTitle?: string;
   approvedByDate: string;
   createdAt: string;
   updatedAt: string;
@@ -84,7 +91,23 @@ export interface ChildRecord {
   midline90: WeighingEntry;
   endline180: WeighingEntry;
 
+  // v1.2.0: RHU / BHS Referral Follow-up (strictly additive)
+  referralStatus?: ReferralStatus;
+  referralDate?: string; // ISO YYYY-MM-DD
+  referralFacility?: string;
+  referralNotes?: string;
+
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface AttendanceRecord {
+  id: string; // `${centerId}__${date}`
+  centerId: string;
+  date: string; // ISO YYYY-MM-DD
+  mealType: string; // e.g., 'Hotmeal and Milk' | 'Hotmeal Only' | 'Milk Only'
+  presentChildIds: string[];
+  notes: string;
   updatedAt: string;
 }
 
@@ -101,6 +124,8 @@ export interface AppSettings {
   pinHash: string | null;
   pinSalt: string | null;
   lastBackupAt: string | null;
+  backupReminderDismissedAt?: string | null;
+  helpLanguage?: HelpLanguage;
   schemaVersion: number;
 }
 
@@ -130,6 +155,7 @@ export interface BackupPayload {
   exportedAt: string;
   centers: Center[];
   children: ChildRecord[];
+  attendance?: AttendanceRecord[];
   settings?: Partial<AppSettings>;
 }
 
@@ -170,9 +196,21 @@ export interface AuditIssue {
   missingFields: { field: string; step: 1 | 2 | 3 | 4 }[];
 }
 
+export type DuplicateMatchReason = 'SAME_PSN' | 'SAME_NAME_DOB' | 'SIMILAR_NAME_DOB';
+
 export interface DuplicateMatch {
   existingChild: ChildRecord;
   centerName: string;
+  matchReason: DuplicateMatchReason;
+}
+
+export interface CrossCenterDuplicatePair {
+  id: string;
+  childA: ChildRecord;
+  centerAName: string;
+  childB: ChildRecord;
+  centerBName: string;
+  matchReason: DuplicateMatchReason;
 }
 
 export interface BnisDesktopBridge {
@@ -186,11 +224,14 @@ export interface BnisDesktopBridge {
   saveChild: (child: ChildRecord) => Promise<void>;
   saveChildrenBulk: (children: ChildRecord[]) => Promise<void>;
   deleteChild: (childId: string) => Promise<void>;
+  getAllAttendance?: () => Promise<AttendanceRecord[]>;
+  saveAttendance?: (record: AttendanceRecord) => Promise<void>;
+  deleteAttendance?: (attendanceId: string) => Promise<void>;
   getSettings: () => Promise<AppSettings | null>;
   saveSettings: (settings: AppSettings) => Promise<void>;
   getSnapshots: () => Promise<LocalSnapshot[]>;
   saveSnapshot: (snapshot: LocalSnapshot) => Promise<void>;
-  replaceAllData: (centers: Center[], children: ChildRecord[]) => Promise<void>;
+  replaceAllData: (centers: Center[], children: ChildRecord[], attendance?: AttendanceRecord[]) => Promise<void>;
   checkForUpdates?: (feedUrl: string) => Promise<SystemUpdateCheckResult>;
   downloadAndInstallUpdate?: (downloadUrl: string) => Promise<{ ok: boolean; message: string }>;
 }

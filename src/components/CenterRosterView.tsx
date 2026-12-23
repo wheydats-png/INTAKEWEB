@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   ClipboardCheck,
   Edit3,
   FileSpreadsheet,
+  Keyboard,
   MoreHorizontal,
   Plus,
   Printer,
@@ -15,6 +17,7 @@ import {
   Trash2,
   UserPlus,
   Users,
+  Utensils,
 } from 'lucide-react';
 import { BeneficiaryType, Center, ChildRecord } from '../types/bnis';
 import {
@@ -42,11 +45,15 @@ interface CenterRosterViewProps {
   onChangeStatus: (child: ChildRecord, nextType: BeneficiaryType) => Promise<void>;
   onDeleteChild: (child: ChildRecord) => void;
   onOpenBatchWeighing: () => void;
+  onOpenFastBatch: () => void;
+  onOpenFeedingAttendance: () => void;
+  onOpenRecovery: () => void;
   onOpenBnisTracker: () => void;
   onOpenAudit: () => void;
   onOpenQrScanner: () => void;
   onQuickPrintList: (listType: BeneficiaryType) => void;
   onOpenDocumentStudio: () => void;
+  attendanceDaysCount?: number;
 }
 
 export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
@@ -60,11 +67,15 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
   onChangeStatus,
   onDeleteChild,
   onOpenBatchWeighing,
+  onOpenFastBatch,
+  onOpenFeedingAttendance,
+  onOpenRecovery,
   onOpenBnisTracker,
   onOpenAudit,
   onOpenQrScanner,
   onQuickPrintList,
   onOpenDocumentStudio,
+  attendanceDaysCount = 0,
 }) => {
   const [activeTab, setActiveTab] = useState<RosterTab>('ORIGINAL');
   const [search, setSearch] = useState('');
@@ -251,6 +262,30 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
 
           {/* Roster Utility Tools */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={onOpenFastBatch}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-2.5 py-1.5 text-xs font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Keyboard className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
+              Fast Batch Entry
+            </button>
+            <button
+              type="button"
+              onClick={onOpenFeedingAttendance}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-2.5 py-1.5 text-xs font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Utensils className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B]" />
+              Feeding (<span className="font-mono-num">{attendanceDaysCount}/120</span>)
+            </button>
+            <button
+              type="button"
+              onClick={onOpenRecovery}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-2.5 py-1.5 text-xs font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Activity className="w-3.5 h-3.5 text-[#E05D3C] dark:text-[#FFA58C]" />
+              Recovery &amp; Referrals
+            </button>
             <button
               type="button"
               onClick={onOpenBatchWeighing}

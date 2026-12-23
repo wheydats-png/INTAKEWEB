@@ -1,7 +1,7 @@
 import { SystemUpdateCheckResult } from '../types/bnis';
 import { validateSafeHttpsUpdateUrl } from './security';
 
-export const APP_VERSION = '1.1.2';
+export const APP_VERSION = '1.2.0';
 export const DEFAULT_UPDATE_FEED_URL =
   'https://api.github.com/repos/wheydats-png/INTAKEWEB/releases/latest';
 

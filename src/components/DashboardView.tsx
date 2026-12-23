@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BarChart3,
   Building2,
+  CalendarSync,
   Database,
   Edit3,
   FileSpreadsheet,
@@ -25,6 +27,8 @@ interface DashboardViewProps {
   onLoadSampleCenter: () => void;
   onOpenBackup: () => void;
   onOpenDocumentStudio: (centerId?: string) => void;
+  onOpenLguReports: () => void;
+  onRollForwardCenter: (center: Center) => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -38,6 +42,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onLoadSampleCenter,
   onOpenBackup,
   onOpenDocumentStudio,
+  onOpenLguReports,
+  onRollForwardCenter,
 }) => {
   const [search, setSearch] = useState('');
   const [provinceFilter, setProvinceFilter] = useState<string>('ALL');
@@ -103,6 +109,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <section className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-6 py-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
         <BatangNutriCareLogo customLogoDataUrl={customLogoDataUrl} />
         <div className="flex flex-wrap items-center gap-3">
+          {centers.length > 0 && (
+            <button
+              type="button"
+              onClick={onOpenLguReports}
+              className="inline-flex items-center gap-2 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#1F2735] px-4 py-2.5 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B]" />
+              LGU Reports
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenBackup}
@@ -333,6 +349,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B]" />
                       Print / Excel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRollForwardCenter(center)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-3 py-2.5 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] whitespace-nowrap shrink-0 cursor-pointer"
+                      title="Roll forward center to next cycle year"
+                    >
+                      <CalendarSync className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
+                      Roll Forward
                     </button>
                     <button
                       type="button"
