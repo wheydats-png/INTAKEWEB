@@ -74,6 +74,7 @@ function createWindow() {
       sandbox: true,
       webSecurity: true,
       allowRunningInsecureContent: false,
+      plugins: true,
     },
   });
 
@@ -94,17 +95,22 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
-  // Apply strict Content-Security-Policy on packaged desktop sessions
+  // Apply Content-Security-Policy strictly to our packaged app mainFrame (never override Chromium's
+  // internal PDF viewer extension or blob: PDF frames, which otherwise render a blank grey box)
   if (!process.env.VITE_DEV_SERVER_URL) {
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-      callback({
-        responseHeaders: {
-          ...details.responseHeaders,
-          'Content-Security-Policy': [
-            "default-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; frame-src 'self' blob:; connect-src 'self' https:;",
-          ],
-        },
-      });
+      if (details.resourceType === 'mainFrame' && details.url.startsWith('file://')) {
+        callback({
+          responseHeaders: {
+            ...details.responseHeaders,
+            'Content-Security-Policy': [
+              "default-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; frame-src 'self' blob: data:; child-src 'self' blob: data:; object-src 'self' blob: data:; connect-src 'self' https:;",
+            ],
+          },
+        });
+        return;
+      }
+      callback({ responseHeaders: details.responseHeaders });
     });
   }
 

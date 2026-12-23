@@ -1,37 +1,80 @@
 import React from 'react';
 import { isSafeRasterDataUrl } from '../utils/security';
 
-let cachedBagongPilipinasPng: string | null = null;
+let cachedBagongPilipinasJpeg: string | null = null;
 
 /**
- * Generates a crisp, print-grade (600px) PNG data URL of the built-in Bagong Pilipinas
- * government emblem for offline PDF letterheads, or resolves a user-uploaded official PNG override.
+ * Re-encodes any raster image data URL onto a crisp white background as a print-safe RGB JPEG
+ * so jsPDF embeds it natively (/DCTDecode) with zero alpha/SMask viewer compatibility issues.
+ */
+export function normalizeImageForPdf(
+  dataUrl: string,
+  maxDimension = 480
+): Promise<{ dataUrl: string; aspectRatio: number; format: 'JPEG' | 'PNG' } | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        if (!img.naturalWidth || !img.naturalHeight) {
+          resolve(null);
+          return;
+        }
+        const ratio = img.naturalWidth / img.naturalHeight;
+        const scale = Math.min(1, maxDimension / Math.max(img.naturalWidth, img.naturalHeight));
+        const outW = Math.max(1, Math.round(img.naturalWidth * scale));
+        const outH = Math.max(1, Math.round(img.naturalHeight * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = outW;
+        canvas.height = outH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve({
+            dataUrl,
+            aspectRatio: ratio,
+            format: dataUrl.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG',
+          });
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, outW, outH);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, outW, outH);
+
+        const jpegUrl = canvas.toDataURL('image/jpeg', 0.94);
+        resolve({ dataUrl: jpegUrl, aspectRatio: ratio, format: 'JPEG' });
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+/**
+ * Generates a crisp, print-grade RGB JPEG of the built-in Bagong Pilipinas
+ * government emblem for offline PDF letterheads, or resolves a user-uploaded official override.
  */
 export async function resolveBagongPilipinasForPdf(
   customOverrideDataUrl?: string | null
-): Promise<{ dataUrl: string; aspectRatio: number }> {
+): Promise<{ dataUrl: string; aspectRatio: number; format: 'JPEG' | 'PNG' }> {
   if (customOverrideDataUrl && isSafeRasterDataUrl(customOverrideDataUrl)) {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        const ratio = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1.05;
-        resolve({ dataUrl: customOverrideDataUrl, aspectRatio: ratio });
-      };
-      img.onerror = () => resolve({ dataUrl: customOverrideDataUrl, aspectRatio: 1.05 });
-      img.src = customOverrideDataUrl;
-    });
+    const normalized = await normalizeImageForPdf(customOverrideDataUrl, 480);
+    if (normalized) return normalized;
   }
 
-  if (cachedBagongPilipinasPng) {
-    return { dataUrl: cachedBagongPilipinasPng, aspectRatio: 1.05 };
+  if (cachedBagongPilipinasJpeg) {
+    return { dataUrl: cachedBagongPilipinasJpeg, aspectRatio: 1.05, format: 'JPEG' };
   }
 
   const svgMarkup = buildBagongPilipinasSvgMarkup();
-  const dataUrl = await rasterizeSvgToPng(svgMarkup, 420, 400);
+  const dataUrl = await rasterizeSvgToJpeg(svgMarkup, 420, 400);
   if (dataUrl) {
-    cachedBagongPilipinasPng = dataUrl;
+    cachedBagongPilipinasJpeg = dataUrl;
   }
-  return { dataUrl, aspectRatio: 1.05 };
+  return { dataUrl, aspectRatio: 1.05, format: 'JPEG' };
 }
 
 /**
@@ -39,22 +82,14 @@ export async function resolveBagongPilipinasForPdf(
  */
 export async function resolveLguLogoForPdf(
   lguLogoDataUrl?: string | null
-): Promise<{ dataUrl: string; aspectRatio: number } | null> {
+): Promise<{ dataUrl: string; aspectRatio: number; format: 'JPEG' | 'PNG' } | null> {
   if (!lguLogoDataUrl || !isSafeRasterDataUrl(lguLogoDataUrl)) {
     return null;
   }
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      const ratio = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1;
-      resolve({ dataUrl: lguLogoDataUrl, aspectRatio: ratio });
-    };
-    img.onerror = () => resolve({ dataUrl: lguLogoDataUrl, aspectRatio: 1 });
-    img.src = lguLogoDataUrl;
-  });
+  return normalizeImageForPdf(lguLogoDataUrl, 480);
 }
 
-function rasterizeSvgToPng(svgString: string, width: number, height: number): Promise<string> {
+function rasterizeSvgToJpeg(svgString: string, width: number, height: number): Promise<string> {
   return new Promise((resolve) => {
     try {
       const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
@@ -70,9 +105,12 @@ function rasterizeSvgToPng(svgString: string, width: number, height: number): Pr
             resolve('');
             return;
           }
-          ctx.clearRect(0, 0, width, height);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
           ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL('image/png'));
+          resolve(canvas.toDataURL('image/jpeg', 0.94));
         } finally {
           URL.revokeObjectURL(url);
         }

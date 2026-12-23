@@ -1,7 +1,7 @@
 import { SystemUpdateCheckResult } from '../types/bnis';
 import { validateSafeHttpsUpdateUrl } from './security';
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.1.1';
 
 /**
  * Compares two SemVer strings (e.g., "1.1.0" vs "1.2.0").

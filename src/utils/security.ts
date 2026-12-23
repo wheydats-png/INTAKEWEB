@@ -103,6 +103,9 @@ export async function sanitizeUploadedLogoImage(
       if (!ctx) {
         return { error: 'Image processing canvas is unavailable.' };
       }
+      // Flatten transparent pixels onto crisp pure white so logos never produce broken SMasks in PDF viewers
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, outW, outH);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, 0, 0, outW, outH);

@@ -26,10 +26,27 @@ export type PdfDocumentType =
   | 'AT_RISK_REFERRAL'
   | 'QR_ID_CARDS';
 
+export interface PdfLogoAsset {
+  dataUrl: string;
+  aspectRatio: number;
+  format: 'JPEG' | 'PNG';
+}
+
 export interface PdfLogoBundle {
-  sfpLogo: { dataUrl: string; aspectRatio: number };
-  lguLogo: { dataUrl: string; aspectRatio: number } | null;
-  bagongPilipinas: { dataUrl: string; aspectRatio: number };
+  sfpLogo: PdfLogoAsset;
+  lguLogo: PdfLogoAsset | null;
+  bagongPilipinas: PdfLogoAsset;
+}
+
+function fitLogoBox(aspectRatio: number, maxW: number, maxH: number): { w: number; h: number } {
+  const safeRatio = Number.isFinite(aspectRatio) && aspectRatio > 0.1 && aspectRatio < 15 ? aspectRatio : 1;
+  let w = maxH * safeRatio;
+  let h = maxH;
+  if (w > maxW) {
+    w = maxW;
+    h = w / safeRatio;
+  }
+  return { w, h };
 }
 
 /**
@@ -74,12 +91,12 @@ function drawOfficialLetterhead(
   const headerTop = 6;
   const logoMaxH = 18.5;
 
-  // 1. LEFT ZONE: Official Batang Nutri-Care / DSWD SFP Logo
+  // 1. LEFT ZONE: Official Batang Nutri-Care / DSWD SFP Logo (proportionally fitted, never stretched)
   if (logos.sfpLogo.dataUrl) {
     try {
-      const sfpH = logoMaxH;
-      const sfpW = Math.min(sfpH * logos.sfpLogo.aspectRatio, 54);
-      doc.addImage(logos.sfpLogo.dataUrl, 'PNG', marginX, headerTop, sfpW, sfpH, undefined, 'FAST');
+      const { w: sfpW, h: sfpH } = fitLogoBox(logos.sfpLogo.aspectRatio, 54, logoMaxH);
+      const sfpY = headerTop + (logoMaxH - sfpH) / 2;
+      doc.addImage(logos.sfpLogo.dataUrl, logos.sfpLogo.format, marginX, sfpY, sfpW, sfpH, 'sfp-logo', 'FAST');
     } catch {
       // Fallback text handled by center government header
     }
@@ -89,10 +106,19 @@ function drawOfficialLetterhead(
   let rightCursorX = pageWidth - marginX;
   if (logos.bagongPilipinas.dataUrl) {
     try {
-      const bpH = logoMaxH + 0.5;
-      const bpW = Math.min(bpH * logos.bagongPilipinas.aspectRatio, 23);
+      const { w: bpW, h: bpH } = fitLogoBox(logos.bagongPilipinas.aspectRatio, 23, logoMaxH + 0.5);
+      const bpY = headerTop + (logoMaxH - bpH) / 2;
       rightCursorX -= bpW;
-      doc.addImage(logos.bagongPilipinas.dataUrl, 'PNG', rightCursorX, headerTop - 0.5, bpW, bpH, undefined, 'FAST');
+      doc.addImage(
+        logos.bagongPilipinas.dataUrl,
+        logos.bagongPilipinas.format,
+        rightCursorX,
+        bpY,
+        bpW,
+        bpH,
+        'bp-logo',
+        'FAST'
+      );
       rightCursorX -= 4.5; // Clean gap before LGU logo
     } catch {
       // Safe fallback
@@ -101,10 +127,19 @@ function drawOfficialLetterhead(
 
   if (logos.lguLogo && logos.lguLogo.dataUrl) {
     try {
-      const lguH = logoMaxH - 0.5;
-      const lguW = Math.min(lguH * logos.lguLogo.aspectRatio, 24);
+      const { w: lguW, h: lguH } = fitLogoBox(logos.lguLogo.aspectRatio, 23, logoMaxH - 0.5);
+      const lguY = headerTop + (logoMaxH - lguH) / 2;
       rightCursorX -= lguW;
-      doc.addImage(logos.lguLogo.dataUrl, 'PNG', rightCursorX, headerTop, lguW, lguH, undefined, 'FAST');
+      doc.addImage(
+        logos.lguLogo.dataUrl,
+        logos.lguLogo.format,
+        rightCursorX,
+        lguY,
+        lguW,
+        lguH,
+        'lgu-logo',
+        'FAST'
+      );
     } catch {
       // Safe fallback
     }
@@ -826,7 +861,17 @@ async function buildQrIdCardsPdf(doc: jsPDF, center: Center, children: ChildReco
     // Optional miniature LGU seal on top-right of ID card header
     if (logos.lguLogo?.dataUrl) {
       try {
-        doc.addImage(logos.lguLogo.dataUrl, 'PNG', x + cardW - 10.5, y + 1.5, 8.2, 8.2, undefined, 'FAST');
+        const { w: sealW, h: sealH } = fitLogoBox(logos.lguLogo.aspectRatio, 8.4, 8.4);
+        doc.addImage(
+          logos.lguLogo.dataUrl,
+          logos.lguLogo.format,
+          x + cardW - sealW - 2.2,
+          y + (11.5 - sealH) / 2,
+          sealW,
+          sealH,
+          'lgu-logo',
+          'FAST'
+        );
       } catch {
         // Ignore if unable to render mini seal
       }
@@ -924,7 +969,8 @@ export async function generateOfficialPdf(
   }
 
   drawPageFooter(doc, center);
-  const blob = doc.output('blob');
+  const pdfBytes = doc.output('arraybuffer');
+  const blob = new Blob([pdfBytes], { type: 'application/pdf' });
   const blobUrl = URL.createObjectURL(blob);
   return { blobUrl, filename, doc };
 }

@@ -83,21 +83,47 @@ export function loadOfficialHorizontalLogoDataUrl(): Promise<string> {
 export async function resolveLogoForPdf(customLogoDataUrl: string | null): Promise<{
   dataUrl: string;
   aspectRatio: number;
+  format: 'JPEG' | 'PNG';
 }> {
   if (customLogoDataUrl) {
     return new Promise((resolve) => {
       const img = new Image();
       img.onload = () => {
-        const ratio = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 2.33;
-        resolve({ dataUrl: customLogoDataUrl, aspectRatio: ratio });
+        try {
+          const ratio = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 2.33;
+          const maxDim = 640;
+          const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+          const outW = Math.max(1, Math.round((img.naturalWidth || 300) * scale));
+          const outH = Math.max(1, Math.round((img.naturalHeight || 130) * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = outW;
+          canvas.height = outH;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, outW, outH);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, 0, 0, outW, outH);
+            resolve({ dataUrl: canvas.toDataURL('image/jpeg', 0.94), aspectRatio: ratio, format: 'JPEG' });
+            return;
+          }
+          resolve({
+            dataUrl: customLogoDataUrl,
+            aspectRatio: ratio,
+            format: customLogoDataUrl.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG',
+          });
+        } catch {
+          resolve({ dataUrl: '', aspectRatio: 2.33, format: 'JPEG' });
+        }
       };
-      img.onerror = () => resolve({ dataUrl: customLogoDataUrl, aspectRatio: 2.33 });
+      img.onerror = () => resolve({ dataUrl: '', aspectRatio: 2.33, format: 'JPEG' });
       img.src = customLogoDataUrl;
     });
   }
 
   const official = await loadOfficialHorizontalLogoDataUrl();
-  return { dataUrl: official, aspectRatio: CROP_W / CROP_H };
+  return { dataUrl: official, aspectRatio: CROP_W / CROP_H, format: 'PNG' };
 }
 
 interface LogoBannerProps {

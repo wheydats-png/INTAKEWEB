@@ -70,6 +70,7 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
   const [preview, setPreview] = useState<{ title: string; blobUrl: string; filename: string } | null>(
     null
   );
+  const previewFrameRef = React.useRef<HTMLIFrameElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -102,6 +103,8 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
         if (preview?.blobUrl) URL.revokeObjectURL(preview.blobUrl);
         setPreview({ title, blobUrl: result.blobUrl, filename: result.filename });
       }
+    } catch {
+      onNotify('Could not build PDF preview. Try resetting or re-uploading your custom logo in Settings.');
     } finally {
       setBusyDoc(null);
     }
@@ -432,6 +435,21 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
                 </p>
               </div>
               <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      previewFrameRef.current?.contentWindow?.focus();
+                      previewFrameRef.current?.contentWindow?.print();
+                    } catch {
+                      onNotify('Use Download PDF to print from your PDF viewer.');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3.5 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print
+                </button>
                 <a
                   href={preview.blobUrl}
                   download={preview.filename}
@@ -450,9 +468,10 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
               </div>
             </div>
             <iframe
-              src={preview.blobUrl}
+              ref={previewFrameRef}
+              src={`${preview.blobUrl}#toolbar=1&navpanes=0&view=FitH`}
               title={preview.title}
-              className="w-full flex-1 bg-slate-200 dark:bg-slate-900"
+              className="w-full flex-1 bg-white"
             />
           </div>
         </div>
