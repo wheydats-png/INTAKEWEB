@@ -1,9 +1,22 @@
 @echo off
+cd /d "%~dp0"
 echo ========================================================================
 echo   BNIS Intake - DSWD Region XII SFP CY 2026
 echo   Building Standalone Windows Installer + Portable (.exe)
 echo ========================================================================
 echo.
+
+if not exist "package.json" (
+  echo [ERROR] package.json was not found in this folder:
+  echo         %CD%
+  echo.
+  echo Please download and EXTRACT the ENTIRE project ZIP first, then open
+  echo the extracted folder and double-click build-windows-exe.bat next to
+  echo package.json, electron\, and src\.
+  echo.
+  pause
+  exit /b 1
+)
 
 where node >nul 2>nul
 if %errorlevel% neq 0 (
