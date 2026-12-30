@@ -7,6 +7,7 @@ import {
 } from '../components/BagongPilipinasLogo';
 import { resolveLogoForPdf } from '../components/BatangNutriCareLogo';
 import { AttendanceRecord, BeneficiaryType, Center, ChildRecord, PaperSize } from '../types/bnis';
+import { getChildFeedingTotals, getFacilityFeedingSummary } from './feedingSchedule';
 import {
   beneficiaryTypeLabel,
   calculateAgeInDays,
@@ -1371,7 +1372,9 @@ export async function generateOfficialPdf(
 }
 
 /**
- * Generates an official Monthly / Cycle Feeding Attendance Summary PDF for a single center (120-Day Tracker).
+ * Generates an official Monthly / Cycle Feeding Attendance Summary PDF for a single center
+ * respecting per-facility target feeding days, Sat/Sun schedule, strict meal-received counts,
+ * and Transferee previous-center carry-over days.
  */
 export async function generateAttendancePdf(
   center: Center,
@@ -1396,16 +1399,21 @@ export async function generateAttendancePdf(
   );
   const sortedAtt = [...centerAttendance].sort((a, b) => a.date.localeCompare(b.date));
   const totalMealsServed = sortedAtt.reduce((sum, r) => sum + r.presentChildIds.length, 0);
+  const schedule = getFacilityFeedingSummary(center, sortedAtt);
+
+  const scheduleRangeText = schedule.startDate
+    ? `${formatDswdDate(schedule.startDate)} – ${formatDswdDate(schedule.endDate)}`
+    : 'Start Date Not Set';
 
   const y = drawOfficialLetterhead(
     doc,
     center,
     logos,
-    `120-DAY FEEDING ATTENDANCE SUMMARY (${monthLabel.toUpperCase()})`,
-    `Feeding Days Logged: ${sortedAtt.length} / 120 · Total Meals Served: ${totalMealsServed}`
+    `${schedule.targetDays}-DAY FEEDING ATTENDANCE SUMMARY (${monthLabel.toUpperCase()})`,
+    `Schedule: ${schedule.scheduleLabel} (${scheduleRangeText}) · Cycle Day: ${schedule.effectiveCycleDay}/${schedule.targetDays} · Logged: ${sortedAtt.length}d · Meals Served: ${totalMealsServed}`
   );
 
-  // Per-child attendance count
+  // Per-child attendance count (absent / no-meal days strictly NOT counted)
   const childCountMap = new Map<string, number>();
   for (const rec of sortedAtt) {
     for (const cid of rec.presentChildIds) {
@@ -1415,8 +1423,12 @@ export async function generateAttendancePdf(
 
   const rows = activeChildren.map((c, idx) => {
     const daysFed = childCountMap.get(c.id) || 0;
+    const totals = getChildFeedingTotals(c, daysFed, schedule.targetDays);
     const rate = sortedAtt.length > 0 ? Math.round((daysFed / sortedAtt.length) * 100) : 0;
-    const cycleProgress = Math.min(100, Math.round((daysFed / 120) * 100));
+    const daysCell =
+      totals.previousDays > 0
+        ? `${totals.totalDays} (${totals.previousDays} prev + ${totals.currentDays} here)`
+        : String(totals.currentDays);
     return [
       String(idx + 1),
       c.childCode,
@@ -1424,9 +1436,9 @@ export async function generateAttendancePdf(
       c.sex,
       beneficiaryTypeLabel(c.beneficiaryType),
       c.mealType,
-      String(daysFed),
+      daysCell,
       `${rate}%`,
-      `${daysFed} / 120 (${cycleProgress}%)`,
+      `${totals.totalDays} / ${schedule.targetDays} (${totals.progressPct}%)`,
     ];
   });
 
@@ -1447,8 +1459,8 @@ export async function generateAttendancePdf(
       1: { halign: 'center', cellWidth: 26 },
       3: { halign: 'center', cellWidth: 12 },
       4: { halign: 'center', cellWidth: 24 },
-      6: { halign: 'center', fontStyle: 'bold', cellWidth: 24 },
-      7: { halign: 'center', cellWidth: 24 },
+      6: { halign: 'center', fontStyle: 'bold', cellWidth: 34 },
+      7: { halign: 'center', cellWidth: 22 },
       8: { halign: 'center', cellWidth: 32 },
     },
     head: [[
@@ -1458,11 +1470,14 @@ export async function generateAttendancePdf(
       'Sex',
       'List',
       'Meal Type',
-      'Days Present',
-      'Attendance Rate',
-      '120-Day Progress',
+      'Meals Received (Excl. Absent)',
+      'Center Rate',
+      `${schedule.targetDays}-Day Progress`,
     ]],
-    body: rows.length > 0 ? rows : [['—', '—', 'No active beneficiaries encoded.', '', '', '', '0', '0%', '0 / 120']],
+    body:
+      rows.length > 0
+        ? rows
+        : [['—', '—', 'No active beneficiaries encoded.', '', '', '', '0', '0%', `0 / ${schedule.targetDays}`]],
   });
 
   const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 150;
@@ -1560,7 +1575,7 @@ export async function generateLguConsolidatedPdf(
     const f = active.filter((ch) => ch.sex === 'F').length;
     const risk = active.filter((ch) => evaluateChildWho(ch).isAtRisk).length;
     const bnis = cKids.filter((ch) => ch.bnisEncoded).length;
-    const daysFed = attendance.filter((a) => a.centerId === c.id).length;
+    const feedSummary = getFacilityFeedingSummary(c, attendance);
 
     return [
       String(idx + 1),
@@ -1576,7 +1591,7 @@ export async function generateLguConsolidatedPdf(
       String(active.length),
       String(risk),
       `${bnis}/${cKids.length}`,
-      `${daysFed}/120`,
+      `${feedSummary.effectiveCycleDay}/${feedSummary.targetDays}`,
     ];
   });
 

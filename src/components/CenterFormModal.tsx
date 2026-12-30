@@ -1,9 +1,18 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, Search, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, Search, X } from 'lucide-react';
 import { REGION_12_LGUS, REGION_12_PROVINCES, findProvinceForLgu } from '../data/region12Lgus';
 import { Center, FacilityCategory } from '../types/bnis';
-import { generateId, todayIsoDate } from '../utils/formatters';
+import {
+  DEFAULT_FEEDING_TARGET_DAYS,
+  FEEDING_DAY_PRESETS,
+  calculateFeedingEndDate,
+  countScheduledFeedingDaysBetween,
+  formatFeedingScheduleLabel,
+  getFacilityFeedingSummary,
+} from '../utils/feedingSchedule';
+import { formatDswdDate, generateId, todayIsoDate } from '../utils/formatters';
 import { DswdDateInput } from './DswdDateInput';
+import { InlineFeedbackBanner } from './StatusFeedback';
 
 interface CenterFormModalProps {
   initialCenter?: Center | null;
@@ -27,6 +36,26 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
   const [communityGarden, setCommunityGarden] = useState(initialCenter?.communityGarden ?? false);
   const [washFacility, setWashFacility] = useState(initialCenter?.washFacility ?? true);
 
+  // Per-facility feeding schedule configuration
+  const initialTargetDays =
+    typeof initialCenter?.feedingTargetDays === 'number' && initialCenter.feedingTargetDays >= 1
+      ? initialCenter.feedingTargetDays
+      : DEFAULT_FEEDING_TARGET_DAYS;
+  const initialSat = Boolean(initialCenter?.feedingIncludeSaturday);
+  const initialSun = Boolean(initialCenter?.feedingIncludeSunday);
+  const initialStart = initialCenter?.feedingStartDate || '';
+  const initialEnd =
+    initialCenter?.feedingEndDate ||
+    (initialStart
+      ? calculateFeedingEndDate(initialStart, initialTargetDays, initialSat, initialSun)
+      : '');
+
+  const [feedingTargetDays, setFeedingTargetDays] = useState<number>(initialTargetDays);
+  const [feedingStartDate, setFeedingStartDate] = useState<string>(initialStart);
+  const [feedingEndDate, setFeedingEndDate] = useState<string>(initialEnd);
+  const [feedingIncludeSaturday, setFeedingIncludeSaturday] = useState<boolean>(initialSat);
+  const [feedingIncludeSunday, setFeedingIncludeSunday] = useState<boolean>(initialSun);
+
   const [preparedByName, setPreparedByName] = useState(initialCenter?.preparedByName || '');
   const [preparedByTitle, setPreparedByTitle] = useState(initialCenter?.preparedByTitle || '');
   const [preparedByDate, setPreparedByDate] = useState(initialCenter?.preparedByDate || todayIsoDate());
@@ -41,6 +70,83 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
   const [lguQuery, setLguQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const handleFeedingTargetDaysChange = (rawDays: number) => {
+    const clamped = Math.max(1, Math.min(365, Math.round(rawDays || 1)));
+    setFeedingTargetDays(clamped);
+    if (feedingStartDate) {
+      setFeedingEndDate(
+        calculateFeedingEndDate(
+          feedingStartDate,
+          clamped,
+          feedingIncludeSaturday,
+          feedingIncludeSunday
+        )
+      );
+    }
+  };
+
+  const handleFeedingStartDateChange = (iso: string) => {
+    setFeedingStartDate(iso);
+    if (iso) {
+      setFeedingEndDate(
+        calculateFeedingEndDate(
+          iso,
+          feedingTargetDays,
+          feedingIncludeSaturday,
+          feedingIncludeSunday
+        )
+      );
+    } else {
+      setFeedingEndDate('');
+    }
+  };
+
+  const handleFeedingEndDateChange = (iso: string) => {
+    setFeedingEndDate(iso);
+    if (feedingStartDate && iso && iso >= feedingStartDate) {
+      const counted = countScheduledFeedingDaysBetween(
+        feedingStartDate,
+        iso,
+        feedingIncludeSaturday,
+        feedingIncludeSunday
+      );
+      if (counted >= 1) {
+        setFeedingTargetDays(Math.min(365, counted));
+      }
+    }
+  };
+
+  const handleToggleWeekend = (day: 'sat' | 'sun', checked: boolean) => {
+    const nextSat = day === 'sat' ? checked : feedingIncludeSaturday;
+    const nextSun = day === 'sun' ? checked : feedingIncludeSunday;
+    setFeedingIncludeSaturday(nextSat);
+    setFeedingIncludeSunday(nextSun);
+    if (feedingStartDate) {
+      setFeedingEndDate(
+        calculateFeedingEndDate(feedingStartDate, feedingTargetDays, nextSat, nextSun)
+      );
+    }
+  };
+
+  const schedulePreview = useMemo(() => {
+    const dummyCenter = {
+      id: initialCenter?.id || 'preview',
+      feedingTargetDays,
+      feedingStartDate: feedingStartDate || undefined,
+      feedingEndDate: feedingEndDate || undefined,
+      feedingIncludeSaturday,
+      feedingIncludeSunday,
+    } as Center;
+    return getFacilityFeedingSummary(dummyCenter, []);
+  }, [
+    initialCenter?.id,
+    feedingTargetDays,
+    feedingStartDate,
+    feedingEndDate,
+    feedingIncludeSaturday,
+    feedingIncludeSunday,
+  ]);
 
   const filteredLgus = useMemo(() => {
     const q = lguQuery.trim().toLowerCase();
@@ -80,11 +186,26 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
       setError('Please enter the Child Development Worker (CDW) Name.');
       return;
     }
+    if (feedingStartDate && feedingEndDate && feedingEndDate < feedingStartDate) {
+      setError('Feeding End Date cannot be earlier than the Feeding Start Date.');
+      return;
+    }
 
     setError(null);
     setSaving(true);
     try {
       const now = new Date().toISOString();
+      const safeTargetDays = Math.max(1, Math.min(365, Math.round(feedingTargetDays || DEFAULT_FEEDING_TARGET_DAYS)));
+      const resolvedEndDate =
+        feedingStartDate && !feedingEndDate
+          ? calculateFeedingEndDate(
+              feedingStartDate,
+              safeTargetDays,
+              feedingIncludeSaturday,
+              feedingIncludeSunday
+            )
+          : feedingEndDate;
+
       const record: Center = {
         id: initialCenter?.id || generateId('ctr'),
         cycleYear: cycleYear.trim() || 'CY 2026',
@@ -97,6 +218,11 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
         ppanPriority,
         communityGarden,
         washFacility,
+        feedingTargetDays: safeTargetDays,
+        feedingStartDate: feedingStartDate || undefined,
+        feedingEndDate: resolvedEndDate || undefined,
+        feedingIncludeSaturday,
+        feedingIncludeSunday,
         preparedByName: preparedByName.trim() || cdwName.trim(),
         preparedByTitle: preparedByTitle.trim() || undefined,
         preparedByDate,
@@ -111,6 +237,8 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
       };
       await onSave(record);
       onClose();
+    } catch {
+      setError('Could not save facility profile. Please check local storage and try again.');
     } finally {
       setSaving(false);
     }
@@ -144,9 +272,12 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
 
         <form onSubmit={handleSubmit} className="p-6 space-y-6 max-h-[80vh] overflow-y-auto">
           {error && (
-            <div className="rounded-lg border border-[#D32F2F]/30 bg-[#FFE0DF] dark:bg-[#441618] px-4 py-2.5 text-sm text-[#B71C1C] dark:text-[#FF9494]">
-              {error}
-            </div>
+            <InlineFeedbackBanner
+              variant="error"
+              title="Cannot Save Facility"
+              message={error}
+              onDismiss={() => setError(null)}
+            />
           )}
 
           {/* Location & Identification */}
@@ -339,6 +470,138 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
                   WASH Facility Available
                 </span>
               </label>
+            </div>
+          </div>
+
+          {/* Per-Facility Feeding Days & Schedule Setup */}
+          <div className="pt-2 border-t border-[#CBD5E4] dark:border-[#2D394D] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] flex items-center gap-1.5">
+                  <CalendarDays className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B]" />
+                  Facility Feeding Days &amp; Auto-Count Schedule
+                </p>
+                <p className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
+                  Set total feeding days, weekend options, and start date so the system auto-counts elapsed days and computes the end date.
+                </p>
+              </div>
+              <span className="text-[11px] font-semibold text-[#6B9E2E] dark:text-[#A8D96B]">
+                {formatFeedingScheduleLabel(feedingIncludeSaturday, feedingIncludeSunday)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+              {/* Target Feeding Days Presets + Custom Input */}
+              <div className="md:col-span-6">
+                <label className={labelCls}>Target Feeding Days for This Facility</label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {FEEDING_DAY_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => handleFeedingTargetDaysChange(preset)}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold font-mono-num border transition-colors cursor-pointer ${
+                        feedingTargetDays === preset
+                          ? 'bg-[#6B9E2E] border-[#6B9E2E] text-white'
+                          : 'bg-white dark:bg-[#11161F] border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735]'
+                      }`}
+                    >
+                      {preset}d
+                    </button>
+                  ))}
+                  <div className="flex items-center gap-1.5 ml-1">
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={feedingTargetDays}
+                      onChange={(e) => handleFeedingTargetDaysChange(Number(e.target.value))}
+                      aria-label="Custom Feeding Target Days"
+                      className="w-20 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#11161F] px-2.5 py-1.5 text-xs font-mono-num font-semibold text-[#141923] dark:text-[#EDF2FA] focus:border-[#2962B2] focus:outline-none"
+                    />
+                    <span className="text-xs text-[#4B5669] dark:text-[#9AA7BC]">days</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Weekend Options */}
+              <div className="md:col-span-6">
+                <label className={labelCls}>Weekend Feeding Options</label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="flex items-center gap-2 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 cursor-pointer hover:bg-[#F8FAFD] dark:hover:bg-[#1F2735]">
+                    <input
+                      type="checkbox"
+                      checked={feedingIncludeSaturday}
+                      onChange={(e) => handleToggleWeekend('sat', e.target.checked)}
+                      className="w-4 h-4 accent-[#6B9E2E]"
+                    />
+                    <span className="text-xs font-medium text-[#141923] dark:text-[#EDF2FA]">
+                      Include Saturday
+                    </span>
+                  </label>
+                  <label className="flex items-center gap-2 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 cursor-pointer hover:bg-[#F8FAFD] dark:hover:bg-[#1F2735]">
+                    <input
+                      type="checkbox"
+                      checked={feedingIncludeSunday}
+                      onChange={(e) => handleToggleWeekend('sun', e.target.checked)}
+                      className="w-4 h-4 accent-[#6B9E2E]"
+                    />
+                    <span className="text-xs font-medium text-[#141923] dark:text-[#EDF2FA]">
+                      Include Sunday
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className={labelCls}>Feeding Start Date (MMMM/DD/YYYY)</label>
+                <DswdDateInput
+                  value={feedingStartDate}
+                  onChange={handleFeedingStartDateChange}
+                  placeholder="MMMM/DD/YYYY"
+                  ariaLabel="Feeding Start Date"
+                />
+              </div>
+
+              <div>
+                <label className={labelCls}>
+                  Feeding End Date (Auto-Calculated, Editable)
+                </label>
+                <DswdDateInput
+                  value={feedingEndDate}
+                  onChange={handleFeedingEndDateChange}
+                  placeholder="Auto-computed from Start + Days"
+                  ariaLabel="Feeding End Date"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              {feedingStartDate ? (
+                <>
+                  <span className="text-[#4B5669] dark:text-[#9AA7BC]">
+                    Schedule:{' '}
+                    <strong className="font-mono-num text-[#141923] dark:text-[#EDF2FA]">
+                      {formatDswdDate(feedingStartDate)}
+                    </strong>
+                    {' → '}
+                    <strong className="font-mono-num text-[#141923] dark:text-[#EDF2FA]">
+                      {feedingEndDate ? formatDswdDate(feedingEndDate) : '—'}
+                    </strong>
+                  </span>
+                  <span className="font-mono-num font-semibold text-[#6B9E2E] dark:text-[#A8D96B]">
+                    {schedulePreview.status === 'upcoming'
+                      ? `Starts soon · 0 / ${feedingTargetDays} days elapsed`
+                      : `Auto-Count Today: Day ${schedulePreview.autoElapsedDays} / ${feedingTargetDays} (${schedulePreview.remainingScheduledDays} left)`}
+                  </span>
+                </>
+              ) : (
+                <span className="text-[#4B5669] dark:text-[#9AA7BC]">
+                  Set a <strong>Feeding Start Date</strong> above to auto-calculate the end date and enable automatic daily cycle counting.
+                </span>
+              )}
             </div>
           </div>
 

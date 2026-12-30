@@ -8,7 +8,16 @@ import {
   MEAL_TYPE_OPTIONS,
   PES_MODULES,
 } from '../data/region12Lgus';
-import { BeneficiaryType, Center, ChildRecord, ReferralStatus, Sex, WeighingEntry } from '../types/bnis';
+import {
+  AttendanceRecord,
+  BeneficiaryType,
+  Center,
+  ChildRecord,
+  ReferralStatus,
+  Sex,
+  WeighingEntry,
+} from '../types/bnis';
+import { findPreviousCenterFeedingHistory } from '../utils/feedingSchedule';
 import {
   calculateAgeInDays,
   duplicateReasonLabel,
@@ -23,13 +32,16 @@ import {
   todayIsoDate,
   validateMiddleName,
 } from '../utils/formatters';
+import { auditChildNsDataIssues, nsIssueCodeLabel } from '../utils/nsDataQuality';
 import { evaluateStage, formatZScore, whoSeverityClasses } from '../utils/whoGrowth';
 import { DswdDateInput } from './DswdDateInput';
+import { InlineFeedbackBanner } from './StatusFeedback';
 
 interface ChildIntakeModalProps {
   center: Center;
   allCenters: Center[];
   allChildren: ChildRecord[];
+  allAttendance?: AttendanceRecord[];
   initialChild?: ChildRecord | null;
   siblingTemplate?: ChildRecord | null;
   defaultBeneficiaryType?: BeneficiaryType;
@@ -49,6 +61,7 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
   center,
   allCenters,
   allChildren,
+  allAttendance = [],
   initialChild,
   siblingTemplate,
   defaultBeneficiaryType = 'ORIGINAL',
@@ -70,6 +83,14 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
   const [childPsn, setChildPsn] = useState(initialChild?.childPsn || '');
   const [beneficiaryType, setBeneficiaryType] = useState<BeneficiaryType>(
     initialChild?.beneficiaryType || defaultBeneficiaryType
+  );
+  const [previousFeedingDays, setPreviousFeedingDays] = useState<string>(
+    typeof initialChild?.previousFeedingDays === 'number' && initialChild.previousFeedingDays > 0
+      ? String(initialChild.previousFeedingDays)
+      : ''
+  );
+  const [previousCenterName, setPreviousCenterName] = useState<string>(
+    initialChild?.previousCenterName || ''
   );
   const [disabilityType, setDisabilityType] = useState(initialChild?.disabilityType || 'None');
   const [childOfSoloParent, setChildOfSoloParent] = useState(
@@ -127,6 +148,7 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
   const [referralNotes, setReferralNotes] = useState(initialChild?.referralNotes || '');
 
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const childPreview = formatIntakeFullName(firstName, middleName, noMiddleName, lastName, extensionName);
@@ -221,6 +243,29 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
     ]
   );
 
+  const previousCenterMatches = useMemo(() => {
+    if (beneficiaryType !== 'TRANSFEREE') return [];
+    return findPreviousCenterFeedingHistory(
+      { firstName, lastName, dob, childPsn },
+      allChildren,
+      allCenters,
+      allAttendance,
+      center.id,
+      initialChild?.id
+    );
+  }, [
+    beneficiaryType,
+    firstName,
+    lastName,
+    dob,
+    childPsn,
+    allChildren,
+    allCenters,
+    allAttendance,
+    center.id,
+    initialChild?.id,
+  ]);
+
   const applySiblingFamilyDetails = (src: ChildRecord) => {
     setParentFirstName(src.parentFirstName || '');
     setParentMiddleName(src.parentMiddleName || '');
@@ -239,6 +284,7 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
     if (src.pesModules && src.pesModules.length > 0) {
       setPesModules([...src.pesModules]);
     }
+    setActionSuccess(`Copied parent/guardian, 4Ps, and PES details from ${src.firstName} ${src.lastName}.`);
   };
 
   // Live WHO evaluations for the 3 stages
@@ -250,6 +296,53 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
   const evalEndline = useMemo(
     () => evaluateStage(sex, dob, endline180, baseline),
     [sex, dob, endline180, baseline]
+  );
+
+  // Live NS data quality & plausibility alerts (height decrease, rapid midline/endline jumps, swapped H/W, extreme WHO Z-scores, bad dates)
+  const liveNsIssues = useMemo(
+    () =>
+      auditChildNsDataIssues(
+        {
+          ...(initialChild || {}),
+          id: initialChild?.id || 'draft-child',
+          centerId: center.id,
+          firstName,
+          middleName,
+          noMiddleName,
+          lastName,
+          extensionName,
+          sex,
+          dob,
+          baseline,
+          midline90,
+          endline180,
+        } as ChildRecord,
+        center.facilityName
+      ),
+    [
+      initialChild,
+      center.id,
+      center.facilityName,
+      firstName,
+      middleName,
+      noMiddleName,
+      lastName,
+      extensionName,
+      sex,
+      dob,
+      baseline,
+      midline90,
+      endline180,
+    ]
+  );
+
+  const hasAnyNsMeasurement = Boolean(
+    baseline.heightCm !== null ||
+      baseline.weightKg !== null ||
+      midline90.heightCm !== null ||
+      midline90.weightKg !== null ||
+      endline180.heightCm !== null ||
+      endline180.weightKg !== null
   );
 
   const togglePesModule = (modId: number) => {
@@ -348,11 +441,21 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
         referralDate: referralDate.trim() || undefined,
         referralFacility: referralFacility.trim() || undefined,
         referralNotes: referralNotes.trim() || undefined,
+        previousFeedingDays:
+          beneficiaryType === 'TRANSFEREE' && previousFeedingDays.trim() !== ''
+            ? Math.max(0, Math.min(365, Math.round(Number(previousFeedingDays) || 0)))
+            : undefined,
+        previousCenterName:
+          beneficiaryType === 'TRANSFEREE' && previousCenterName.trim()
+            ? previousCenterName.trim()
+            : undefined,
         createdAt: initialChild?.createdAt || now,
         updatedAt: now,
       };
       await onSave(record);
       onClose();
+    } catch {
+      setValidationError('Could not save child record. Please check local storage and try again.');
     } finally {
       setSaving(false);
     }
@@ -547,9 +650,21 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
         {/* Form Body */}
         <div className="p-6 overflow-y-auto flex-1 space-y-5">
           {validationError && (
-            <div className="rounded-lg border border-[#D32F2F]/40 bg-[#FFE0DF] dark:bg-[#441618] px-4 py-2.5 text-sm font-medium text-[#B71C1C] dark:text-[#FF9494]">
-              {validationError}
-            </div>
+            <InlineFeedbackBanner
+              variant="error"
+              title="Check Required Fields"
+              message={validationError}
+              onDismiss={() => setValidationError(null)}
+            />
+          )}
+
+          {actionSuccess && (
+            <InlineFeedbackBanner
+              variant="success"
+              title="Applied"
+              message={actionSuccess}
+              onDismiss={() => setActionSuccess(null)}
+            />
           )}
 
           {/* Enhanced Cross-Center Duplicate Warning */}
@@ -796,6 +911,78 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
                   </select>
                 </div>
               </div>
+
+              {beneficiaryType === 'TRANSFEREE' && (
+                <div className="rounded-xl border border-[#0D7A7A]/35 bg-[#D7F3F2]/35 dark:bg-[#123A3B]/40 p-4 space-y-3">
+                  <div>
+                    <p className="text-xs font-bold text-[#084C4C] dark:text-[#8BE6E4]">
+                      Transferee Feeding Days Carry-Over (Previous Center)
+                    </p>
+                    <p className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
+                      Record how many feeding days this child already received food at their previous CDC/SNP center so their total feeding progress carries over automatically.
+                    </p>
+                  </div>
+
+                  {previousCenterMatches.length > 0 && (
+                    <div className="space-y-1.5">
+                      {previousCenterMatches.map((match) => (
+                        <div
+                          key={match.previousChild.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#0D7A7A]/40 bg-white/85 dark:bg-[#11161F]/80 px-3 py-2 text-xs"
+                        >
+                          <div>
+                            <span className="font-semibold text-[#084C4C] dark:text-[#8BE6E4]">
+                              Previous record found in {match.previousCenterName}
+                              {match.previousCenterCycle ? ` (${match.previousCenterCycle})` : ''}:
+                            </span>{' '}
+                            <span className="font-mono-num font-bold text-[#141923] dark:text-[#EDF2FA]">
+                              {match.daysFed} feeding day{match.daysFed === 1 ? '' : 's'} received
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPreviousFeedingDays(String(match.daysFed));
+                              setPreviousCenterName(match.previousCenterName);
+                              setActionSuccess(
+                                `Applied ${match.daysFed} previous feeding day(s) from ${match.previousCenterName}.`
+                              );
+                            }}
+                            className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#0D7A7A] hover:bg-[#096161] text-white cursor-pointer"
+                          >
+                            Use {match.daysFed} Days &amp; Center
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className={labelCls}>Previous Center Feeding Days Received</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={365}
+                        value={previousFeedingDays}
+                        onChange={(e) => setPreviousFeedingDays(e.target.value)}
+                        className={`${inputCls} font-mono-num`}
+                        placeholder="e.g., 35"
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Previous CDC / SNP Center (Optional)</label>
+                      <input
+                        type="text"
+                        value={previousCenterName}
+                        onChange={(e) => setPreviousCenterName(e.target.value)}
+                        className={inputCls}
+                        placeholder="e.g., Brgy. Morales CDC"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <label className="flex items-center justify-between rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-4 py-2.5 cursor-pointer">
@@ -1142,6 +1329,62 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
           {/* STEP 4 — NUTRITIONAL STATUS (3 STAGES ONLY) */}
           {step === 4 && (
             <div className="space-y-4">
+              {liveNsIssues.length > 0 ? (
+                <div className="rounded-xl border border-[#E05D3C]/50 dark:border-[#E05D3C]/60 bg-[#FFF5F2] dark:bg-[#2F1713] p-4 space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 text-[#D32F2F] dark:text-[#FF9494] shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-[#9A1B1B] dark:text-[#FFB4AC]">
+                        NS Data Quality Alert ({liveNsIssues.length}{' '}
+                        {liveNsIssues.length === 1 ? 'issue' : 'issues'} detected)
+                      </p>
+                      <p className="text-[11px] text-[#7A271A] dark:text-[#F5B8B0] mt-0.5">
+                        Review height, weight, and weighing dates below before saving to avoid inaccurate WHO Z-scores or reporting anomalies.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="space-y-2 pl-6">
+                    {liveNsIssues.map((issue) => (
+                      <div
+                        key={issue.id}
+                        className="rounded-lg border border-[#F3C5BA] dark:border-[#5D2920] bg-white/85 dark:bg-[#19202C]/90 px-3 py-2 text-xs space-y-1"
+                      >
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                              issue.severity === 'ERROR'
+                                ? 'bg-[#FFE0DF] text-[#B71C1C] dark:bg-[#441618] dark:text-[#FF9494]'
+                                : 'bg-[#FFF0D1] text-[#9C5900] dark:bg-[#3D2B0D] dark:text-[#FFCA6B]'
+                            }`}
+                          >
+                            {issue.severity === 'ERROR' ? 'Critical' : 'Warning'}
+                          </span>
+                          <span className="rounded bg-[#E6EDF8] dark:bg-[#223047] px-1.5 py-0.5 text-[10px] font-semibold text-[#1B3A6B] dark:text-[#B4D0FF]">
+                            {issue.stage}
+                          </span>
+                          <span className="text-[10px] font-semibold text-[#4B5669] dark:text-[#9AA7BC]">
+                            {nsIssueCodeLabel(issue.code)}
+                          </span>
+                          <span className="font-bold text-[#141923] dark:text-[#EDF2FA]">
+                            — {issue.title}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#4B5669] dark:text-[#CBD5E4]">{issue.detail}</p>
+                        <p className="text-[11px] text-[#2962B2] dark:text-[#8FB8FF] font-medium">
+                          Tip: {issue.suggestion}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : hasAnyNsMeasurement ? (
+                <InlineFeedbackBanner
+                  variant="success"
+                  title="NS Data Plausibility Check Passed"
+                  message="Recorded height, weight, weighing dates, and WHO Z-scores look consistent across stages."
+                />
+              ) : null}
+
               {renderStageCard(
                 '1. Baseline (Upon Entry)',
                 'Initial anthropometric weighing prior to feeding start',

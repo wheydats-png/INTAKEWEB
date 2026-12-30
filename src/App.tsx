@@ -8,6 +8,7 @@ import {
   BarChart3,
   BookOpen,
   Building2,
+  CheckCircle2,
   Download,
   FileText,
   HardDrive,
@@ -43,6 +44,11 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import { PinLockScreen } from './components/PinLockScreen';
 import { QrScannerModal } from './components/QrScannerModal';
 import { ReEnrollChildrenModal } from './components/ReEnrollChildrenModal';
+import {
+  FeedbackVariant,
+  ToastNotification,
+  detectFeedbackVariant,
+} from './components/StatusFeedback';
 import { RollForwardModal } from './components/RollForwardModal';
 import { VaultUnlockScreen } from './components/VaultUnlockScreen';
 import { buildSampleRegion12Center } from './data/sampleCenter';
@@ -133,12 +139,12 @@ export default function App() {
   const [auditOpen, setAuditOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; variant: FeedbackVariant } | null>(null);
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
 
-  const notify = useCallback((msg: string) => {
+  const notify = useCallback((msg: string, variant?: FeedbackVariant) => {
     setUndoToast(null);
-    setToast(msg);
+    setToast({ message: msg, variant: variant ?? detectFeedbackVariant(msg) });
   }, []);
 
   const notifyWithUndo = useCallback((message: string, onUndo: () => Promise<void> | void) => {
@@ -148,7 +154,8 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3500);
+    const ms = toast.variant === 'error' ? 5500 : toast.variant === 'warning' ? 4500 : 3800;
+    const t = setTimeout(() => setToast(null), ms);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -315,15 +322,15 @@ export default function App() {
       setUpdateState(result);
       await handleUpdateSettings({ lastUpdateCheckAt: result.checkedAt });
       if (result.status === 'update-available') {
-        notify(`Update available: v${result.latestVersion}! Open Settings to upgrade in-place.`);
+        notify(`Update available: v${result.latestVersion}! Open Settings to upgrade in-place.`, 'info');
       } else if (result.status === 'pwa-ready') {
-        notify('A new build is ready. Open Settings to apply without losing data.');
+        notify('A new build is ready. Open Settings to apply without losing data.', 'info');
       } else if (result.status === 'up-to-date') {
-        notify(`BNIS Intake v${result.currentVersion} is up to date.`);
+        notify(`BNIS Intake v${result.currentVersion} is up to date.`, 'success');
       } else if (result.status === 'offline') {
-        notify('Offline: connect briefly to check for system updates.');
+        notify('Offline: connect briefly to check for system updates.', 'warning');
       } else if (result.status === 'error') {
-        notify(result.message);
+        notify(result.message, 'error');
       }
     } finally {
       setCheckingUpdate(false);
@@ -331,13 +338,18 @@ export default function App() {
   };
 
   const handleSaveCenter = async (center: Center) => {
-    await storageAdapter.saveCenter(center);
-    setCenters((prev) => {
-      const exists = prev.some((c) => c.id === center.id);
-      return exists ? prev.map((c) => (c.id === center.id ? center : c)) : [center, ...prev];
-    });
-    setActiveCenterId(center.id);
-    notify(`Saved facility: ${center.facilityName}`);
+    try {
+      await storageAdapter.saveCenter(center);
+      setCenters((prev) => {
+        const exists = prev.some((c) => c.id === center.id);
+        return exists ? prev.map((c) => (c.id === center.id ? center : c)) : [center, ...prev];
+      });
+      setActiveCenterId(center.id);
+      notify(`Saved facility: ${center.facilityName}`, 'success');
+    } catch {
+      notify(`Failed to save facility "${center.facilityName}". Please try again.`, 'error');
+      throw new Error('Failed to save facility record.');
+    }
   };
 
   const handleDeleteCenter = (center: Center) => {
@@ -348,77 +360,110 @@ export default function App() {
       confirmLabel: 'Delete Center',
       danger: true,
       onConfirm: async () => {
-        const childIds = childrenRecords.filter((c) => c.centerId === center.id).map((c) => c.id);
-        const attendanceIds = attendanceRecords
-          .filter((a) => a.centerId === center.id)
-          .map((a) => a.id);
-        await storageAdapter.deleteCenter(center.id, childIds, attendanceIds);
-        setCenters((prev) => prev.filter((c) => c.id !== center.id));
-        setChildrenRecords((prev) => prev.filter((c) => c.centerId !== center.id));
-        setAttendanceRecords((prev) => prev.filter((a) => a.centerId !== center.id));
-        if (activeCenterId === center.id) {
-          setActiveCenterId(null);
-          setView('DASHBOARD');
+        try {
+          const childIds = childrenRecords.filter((c) => c.centerId === center.id).map((c) => c.id);
+          const attendanceIds = attendanceRecords
+            .filter((a) => a.centerId === center.id)
+            .map((a) => a.id);
+          await storageAdapter.deleteCenter(center.id, childIds, attendanceIds);
+          setCenters((prev) => prev.filter((c) => c.id !== center.id));
+          setChildrenRecords((prev) => prev.filter((c) => c.centerId !== center.id));
+          setAttendanceRecords((prev) => prev.filter((a) => a.centerId !== center.id));
+          if (activeCenterId === center.id) {
+            setActiveCenterId(null);
+            setView('DASHBOARD');
+          }
+          setConfirmDialog(null);
+          notify(`Deleted center: ${center.facilityName}`, 'warning');
+        } catch {
+          setConfirmDialog(null);
+          notify(`Failed to delete center "${center.facilityName}". Please try again.`, 'error');
         }
-        setConfirmDialog(null);
-        notify(`Deleted center: ${center.facilityName}`);
       },
     });
   };
 
   const handleSaveChild = async (child: ChildRecord) => {
-    await storageAdapter.saveChild(child);
-    setChildrenRecords((prev) => {
-      const exists = prev.some((c) => c.id === child.id);
-      return exists ? prev.map((c) => (c.id === child.id ? child : c)) : [...prev, child];
-    });
-    notify(`Saved ${formatChildIntakeName(child)} (${beneficiaryTypeLabel(child.beneficiaryType)})`);
+    try {
+      await storageAdapter.saveChild(child);
+      setChildrenRecords((prev) => {
+        const exists = prev.some((c) => c.id === child.id);
+        return exists ? prev.map((c) => (c.id === child.id ? child : c)) : [...prev, child];
+      });
+      notify(
+        `Saved ${formatChildIntakeName(child)} (${beneficiaryTypeLabel(child.beneficiaryType)})`,
+        'success'
+      );
+    } catch {
+      notify(`Failed to save child record for ${formatChildIntakeName(child)}.`, 'error');
+      throw new Error('Failed to save child record.');
+    }
   };
 
   const handleSaveChildrenBulk = async (records: ChildRecord[]) => {
-    await storageAdapter.saveChildrenBulk(records);
-    const map = new Map(records.map((u) => [u.id, u]));
-    setChildrenRecords((prev) => {
-      const existingIds = new Set(prev.map((c) => c.id));
-      const added = records.filter((u) => !existingIds.has(u.id));
-      return [...prev.map((c) => map.get(c.id) || c), ...added];
-    });
-    notify(`Saved ${records.length} child record(s).`);
+    try {
+      await storageAdapter.saveChildrenBulk(records);
+      const map = new Map(records.map((u) => [u.id, u]));
+      setChildrenRecords((prev) => {
+        const existingIds = new Set(prev.map((c) => c.id));
+        const added = records.filter((u) => !existingIds.has(u.id));
+        return [...prev.map((c) => map.get(c.id) || c), ...added];
+      });
+      notify(`Saved ${records.length} child record(s).`, 'success');
+    } catch {
+      notify('Failed to save batch child records. Please check local storage and try again.', 'error');
+      throw new Error('Failed to save child records.');
+    }
   };
 
   const handleChangeChildStatus = async (child: ChildRecord, nextType: BeneficiaryType) => {
-    const previousChild = child;
-    const updated: ChildRecord = {
-      ...child,
-      beneficiaryType: nextType,
-      updatedAt: new Date().toISOString(),
-    };
-    await storageAdapter.saveChild(updated);
-    setChildrenRecords((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-    notifyWithUndo(
-      `Moved ${formatChildIntakeName(child)} to ${beneficiaryTypeLabel(nextType)} list.`,
-      async () => {
-        await storageAdapter.saveChild(previousChild);
-        setChildrenRecords((prev) =>
-          prev.map((c) => (c.id === previousChild.id ? previousChild : c))
-        );
-        notify(
-          `Restored ${formatChildIntakeName(previousChild)} to ${beneficiaryTypeLabel(
-            previousChild.beneficiaryType
-          )} list.`
-        );
-      }
-    );
+    try {
+      const previousChild = child;
+      const updated: ChildRecord = {
+        ...child,
+        beneficiaryType: nextType,
+        updatedAt: new Date().toISOString(),
+      };
+      await storageAdapter.saveChild(updated);
+      setChildrenRecords((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      notifyWithUndo(
+        `Moved ${formatChildIntakeName(child)} to ${beneficiaryTypeLabel(nextType)} list.`,
+        async () => {
+          await storageAdapter.saveChild(previousChild);
+          setChildrenRecords((prev) =>
+            prev.map((c) => (c.id === previousChild.id ? previousChild : c))
+          );
+          notify(
+            `Restored ${formatChildIntakeName(previousChild)} to ${beneficiaryTypeLabel(
+              previousChild.beneficiaryType
+            )} list.`,
+            'success'
+          );
+        }
+      );
+    } catch {
+      notify(`Failed to update status for ${formatChildIntakeName(child)}.`, 'error');
+    }
   };
 
   const handleToggleBnisEncoded = async (child: ChildRecord) => {
-    const updated: ChildRecord = {
-      ...child,
-      bnisEncoded: !child.bnisEncoded,
-      updatedAt: new Date().toISOString(),
-    };
-    await storageAdapter.saveChild(updated);
-    setChildrenRecords((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    try {
+      const updated: ChildRecord = {
+        ...child,
+        bnisEncoded: !child.bnisEncoded,
+        updatedAt: new Date().toISOString(),
+      };
+      await storageAdapter.saveChild(updated);
+      setChildrenRecords((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      notify(
+        updated.bnisEncoded
+          ? `Marked ${formatChildIntakeName(child)} as encoded in BNIS Portal.`
+          : `Unmarked ${formatChildIntakeName(child)} as pending in BNIS Portal.`,
+        updated.bnisEncoded ? 'success' : 'info'
+      );
+    } catch {
+      notify(`Failed to update BNIS status for ${formatChildIntakeName(child)}.`, 'error');
+    }
   };
 
   const handleDeleteChild = (child: ChildRecord) => {
@@ -429,91 +474,126 @@ export default function App() {
       confirmLabel: 'Delete Record',
       danger: true,
       onConfirm: async () => {
-        await storageAdapter.deleteChild(deletedChild.id);
-        setChildrenRecords((prev) => prev.filter((c) => c.id !== deletedChild.id));
-        setConfirmDialog(null);
-        notifyWithUndo(`Deleted ${formatChildIntakeName(deletedChild)}.`, async () => {
-          await storageAdapter.saveChild(deletedChild);
-          setChildrenRecords((prev) =>
-            prev.some((c) => c.id === deletedChild.id) ? prev : [...prev, deletedChild]
-          );
-          notify(`Restored ${formatChildIntakeName(deletedChild)}.`);
-        });
+        try {
+          await storageAdapter.deleteChild(deletedChild.id);
+          setChildrenRecords((prev) => prev.filter((c) => c.id !== deletedChild.id));
+          setConfirmDialog(null);
+          notifyWithUndo(`Deleted ${formatChildIntakeName(deletedChild)}.`, async () => {
+            await storageAdapter.saveChild(deletedChild);
+            setChildrenRecords((prev) =>
+              prev.some((c) => c.id === deletedChild.id) ? prev : [...prev, deletedChild]
+            );
+            notify(`Restored ${formatChildIntakeName(deletedChild)}.`, 'success');
+          });
+        } catch {
+          setConfirmDialog(null);
+          notify(`Failed to delete ${formatChildIntakeName(deletedChild)}.`, 'error');
+        }
       },
     });
   };
 
   const handleSaveAttendance = async (record: AttendanceRecord) => {
-    await storageAdapter.saveAttendance(record);
-    setAttendanceRecords((prev) => {
-      const exists = prev.some((a) => a.id === record.id);
-      return exists ? prev.map((a) => (a.id === record.id ? record : a)) : [...prev, record];
-    });
+    try {
+      await storageAdapter.saveAttendance(record);
+      setAttendanceRecords((prev) => {
+        const exists = prev.some((a) => a.id === record.id);
+        return exists ? prev.map((a) => (a.id === record.id ? record : a)) : [...prev, record];
+      });
+    } catch {
+      notify('Failed to save feeding attendance record. Please try again.', 'error');
+      throw new Error('Failed to save attendance.');
+    }
   };
 
   const handleDeleteAttendance = async (attendanceId: string) => {
-    await storageAdapter.deleteAttendance(attendanceId);
-    setAttendanceRecords((prev) => prev.filter((a) => a.id !== attendanceId));
+    try {
+      await storageAdapter.deleteAttendance(attendanceId);
+      setAttendanceRecords((prev) => prev.filter((a) => a.id !== attendanceId));
+    } catch {
+      notify('Failed to clear feeding attendance record.', 'error');
+      throw new Error('Failed to delete attendance.');
+    }
   };
 
   const handleRollForwardConfirm = async (newCenter: Center, clonedChildren: ChildRecord[]) => {
-    await storageAdapter.saveCenter(newCenter);
-    if (clonedChildren.length > 0) {
-      await storageAdapter.saveChildrenBulk(clonedChildren);
+    try {
+      await storageAdapter.saveCenter(newCenter);
+      if (clonedChildren.length > 0) {
+        await storageAdapter.saveChildrenBulk(clonedChildren);
+      }
+      setCenters((prev) => [newCenter, ...prev]);
+      if (clonedChildren.length > 0) {
+        setChildrenRecords((prev) => [...prev, ...clonedChildren]);
+      }
+      setRollForwardCenter(null);
+      setActiveCenterId(newCenter.id);
+      setView('ROSTER');
+      notify(
+        `Rolled forward ${newCenter.facilityName} to ${newCenter.cycleYear} with ${clonedChildren.length} eligible child record(s).`,
+        'success'
+      );
+    } catch {
+      notify('Failed to roll forward center. Please try again.', 'error');
+      throw new Error('Failed to roll forward center.');
     }
-    setCenters((prev) => [newCenter, ...prev]);
-    if (clonedChildren.length > 0) {
-      setChildrenRecords((prev) => [...prev, ...clonedChildren]);
-    }
-    setRollForwardCenter(null);
-    setActiveCenterId(newCenter.id);
-    setView('ROSTER');
-    notify(
-      `Rolled forward ${newCenter.facilityName} to ${newCenter.cycleYear} with ${clonedChildren.length} continuing child record(s).`
-    );
   };
 
   const handleReEnrollConfirm = async (clonedChildren: ChildRecord[]) => {
     if (!activeCenter || clonedChildren.length === 0) return;
-    await handleSaveChildrenBulk(clonedChildren);
-    setReEnrollOpen(false);
-    notify(
-      `Re-enrolled ${clonedChildren.length} continuing child record(s) into ${activeCenter.facilityName} (${activeCenter.cycleYear}).`
-    );
+    try {
+      await handleSaveChildrenBulk(clonedChildren);
+      setReEnrollOpen(false);
+      notify(
+        `Re-enrolled ${clonedChildren.length} eligible child record(s) into ${activeCenter.facilityName} (${activeCenter.cycleYear}).`,
+        'success'
+      );
+    } catch {
+      notify('Failed to re-enroll selected children. Please try again.', 'error');
+      throw new Error('Failed to re-enroll children.');
+    }
   };
 
   const handleLoadSampleCenter = async () => {
-    const { center, children } = buildSampleRegion12Center();
-    await storageAdapter.saveCenter(center);
-    await storageAdapter.saveChildrenBulk(children);
-    setCenters((prev) => [center, ...prev]);
-    setChildrenRecords((prev) => [...prev, ...children]);
-    setActiveCenterId(center.id);
-    setView('ROSTER');
-    notify('Loaded Sample Region XII Center (Koronadal City · 24 children).');
+    try {
+      const { center, children } = buildSampleRegion12Center();
+      await storageAdapter.saveCenter(center);
+      await storageAdapter.saveChildrenBulk(children);
+      setCenters((prev) => [center, ...prev]);
+      setChildrenRecords((prev) => [...prev, ...children]);
+      setActiveCenterId(center.id);
+      setView('ROSTER');
+      notify('Loaded Sample Region XII Center (Koronadal City · 24 children).', 'success');
+    } catch {
+      notify('Failed to load sample center.', 'error');
+    }
   };
 
   const handleQuickPrintList = async (listType: BeneficiaryType) => {
     if (!activeCenter) return;
-    const map: Record<BeneficiaryType, PdfDocumentType> = {
-      ORIGINAL: 'ORIGINAL_MASTERLIST',
-      ADDITIONAL: 'ADDITIONAL_LIST',
-      REPLACEMENT: 'REPLACEMENT_LIST',
-      TRANSFEREE: 'TRANSFEREE_LIST',
-      DROP_OUT: 'DROPOUT_LIST',
-    };
-    const res = await generateOfficialPdf(
-      map[listType],
-      activeCenter,
-      activeCenterChildren,
-      settings.defaultPaperSize,
-      settings.customLogoDataUrl,
-      settings.lguLogoDataUrl,
-      settings.bagongPilipinasLogoDataUrl
-    );
-    res.doc.save(res.filename);
-    URL.revokeObjectURL(res.blobUrl);
-    notify(`Downloaded ${res.filename}`);
+    try {
+      const map: Record<BeneficiaryType, PdfDocumentType> = {
+        ORIGINAL: 'ORIGINAL_MASTERLIST',
+        ADDITIONAL: 'ADDITIONAL_LIST',
+        REPLACEMENT: 'REPLACEMENT_LIST',
+        TRANSFEREE: 'TRANSFEREE_LIST',
+        DROP_OUT: 'DROPOUT_LIST',
+      };
+      const res = await generateOfficialPdf(
+        map[listType],
+        activeCenter,
+        activeCenterChildren,
+        settings.defaultPaperSize,
+        settings.customLogoDataUrl,
+        settings.lguLogoDataUrl,
+        settings.bagongPilipinasLogoDataUrl
+      );
+      res.doc.save(res.filename);
+      URL.revokeObjectURL(res.blobUrl);
+      notify(`Downloaded ${res.filename}`, 'success');
+    } catch {
+      notify('Failed to generate printable PDF list. Please try again.', 'error');
+    }
   };
 
   const buildBackupPayload = (): BackupPayload => ({
@@ -711,7 +791,7 @@ export default function App() {
       case 'FAST_BATCH':
         return `${activeCenter?.facilityName || 'Center'} / Fast Batch Entry`;
       case 'FEEDING_ATTENDANCE':
-        return `${activeCenter?.facilityName || 'Center'} / 120-Day Feeding Tracker`;
+        return `${activeCenter?.facilityName || 'Center'} / ${activeCenter?.feedingTargetDays || 120}-Day Feeding Tracker`;
       case 'NUTRITION_RECOVERY':
         return `${activeCenter?.facilityName || 'Center'} / Nutrition Recovery & Referrals`;
       case 'BNIS_TRACKER':
@@ -1099,6 +1179,7 @@ export default function App() {
               childrenRecords={activeCenterChildren}
               allCenters={centers}
               allChildren={childrenRecords}
+              attendanceRecords={activeCenterAttendance}
               attendanceDaysCount={activeCenterAttendance.length}
               onBack={() => setView('DASHBOARD')}
               onEditCenter={() => setCenterModalState({ open: true, editing: activeCenter })}
@@ -1161,9 +1242,14 @@ export default function App() {
               center={activeCenter}
               childrenRecords={activeCenterChildren}
               attendanceRecords={activeCenterAttendance}
+              allCenters={centers}
+              allChildren={childrenRecords}
+              allAttendance={attendanceRecords}
               settings={settings}
               onSaveAttendance={handleSaveAttendance}
               onDeleteAttendance={handleDeleteAttendance}
+              onUpdateCenter={handleSaveCenter}
+              onUpdateChild={handleSaveChild}
               onBack={() => setView('ROSTER')}
               onNotify={notify}
             />
@@ -1175,6 +1261,15 @@ export default function App() {
               childrenRecords={activeCenterChildren}
               settings={settings}
               onSaveChild={handleSaveChild}
+              onEditChildNs={(child) =>
+                setChildModalState({
+                  open: true,
+                  editing: child,
+                  siblingTemplate: null,
+                  defaultType: child.beneficiaryType,
+                  initialStep: 4,
+                })
+              }
               onBack={() => setView('ROSTER')}
               onNotify={notify}
             />
@@ -1258,6 +1353,7 @@ export default function App() {
           center={activeCenter}
           allCenters={centers}
           allChildren={childrenRecords}
+          allAttendance={attendanceRecords}
           initialChild={childModalState.editing}
           siblingTemplate={childModalState.siblingTemplate}
           defaultBeneficiaryType={childModalState.defaultType}
@@ -1280,6 +1376,7 @@ export default function App() {
           center={rollForwardCenter}
           centerChildren={childrenRecords.filter((c) => c.centerId === rollForwardCenter.id)}
           allChildren={childrenRecords}
+          allAttendance={attendanceRecords}
           onClose={() => setRollForwardCenter(null)}
           onConfirmRollForward={handleRollForwardConfirm}
         />
@@ -1291,6 +1388,7 @@ export default function App() {
           targetCenterChildren={activeCenterChildren}
           allCenters={centers}
           allChildren={childrenRecords}
+          allAttendance={attendanceRecords}
           onClose={() => setReEnrollOpen(false)}
           onConfirmReEnroll={handleReEnrollConfirm}
         />
@@ -1383,8 +1481,12 @@ export default function App() {
 
       {/* Actionable 8-Second Undo Toast */}
       {undoToast && (
-        <div className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 rounded-lg bg-[#141923] dark:bg-[#EDF2FA] text-white dark:text-[#141923] px-4 py-2.5 text-xs font-semibold shadow-xl">
-          <span>{undoToast.message}</span>
+        <div
+          role="status"
+          className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-[92vw] sm:max-w-lg flex items-center gap-3 rounded-xl border border-[#6B9E2E] bg-[#163011] dark:bg-[#1B3A15] text-[#F1FCE6] px-4 py-3 text-xs font-semibold shadow-xl"
+        >
+          <CheckCircle2 className="w-4 h-4 text-[#A8D96B] shrink-0" />
+          <span className="leading-snug">{undoToast.message}</span>
           <button
             type="button"
             onClick={() => {
@@ -1392,19 +1494,29 @@ export default function App() {
               setUndoToast(null);
               void fn();
             }}
-            className="inline-flex items-center gap-1 rounded-md bg-[#6B9E2E] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#5A8726] cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-md bg-[#6B9E2E] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#5A8726] shrink-0 cursor-pointer"
           >
             <RotateCcw className="w-3 h-3" />
             Undo
           </button>
+          <button
+            type="button"
+            onClick={() => setUndoToast(null)}
+            className="p-1 rounded-md hover:bg-white/15 shrink-0 cursor-pointer"
+            aria-label="Dismiss undo notice"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
-      {/* Toast Feedback */}
+      {/* Color-Coded Global Success / Error / Warning / Info Toast */}
       {toast && !undoToast && (
-        <div className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-[#141923] dark:bg-[#EDF2FA] text-white dark:text-[#141923] px-4 py-2.5 text-xs font-semibold shadow-lg">
-          {toast}
-        </div>
+        <ToastNotification
+          variant={toast.variant}
+          message={toast.message}
+          onDismiss={() => setToast(null)}
+        />
       )}
 
       <OfflineIndicator />

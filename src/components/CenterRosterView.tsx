@@ -18,7 +18,8 @@ import {
   Users,
   Utensils,
 } from 'lucide-react';
-import { BeneficiaryType, Center, ChildRecord } from '../types/bnis';
+import { AttendanceRecord, BeneficiaryType, Center, ChildRecord } from '../types/bnis';
+import { getFacilityFeedingSummary } from '../utils/feedingSchedule';
 import {
   auditAllDuplicates,
   auditAllPossibleSiblings,
@@ -28,20 +29,29 @@ import {
   duplicateReasonLabel,
   formatChildIntakeName,
   formatDateInWords,
+  formatDswdDate,
   formatParentIntakeName,
   siblingReasonLabel,
   sortBeneficiariesOfficial,
 } from '../utils/formatters';
+import { auditNsDataIssues } from '../utils/nsDataQuality';
 import { evaluateChildWho, whoSeverityClasses } from '../utils/whoGrowth';
 
 type RosterTab = BeneficiaryType | 'ALL';
-type NsFilter = 'ALL' | 'AT_RISK' | 'MISSING_BASELINE' | 'PENDING_MIDLINE' | 'PENDING_ENDLINE';
+type NsFilter =
+  | 'ALL'
+  | 'AT_RISK'
+  | 'NS_DATA_ISSUES'
+  | 'MISSING_BASELINE'
+  | 'PENDING_MIDLINE'
+  | 'PENDING_ENDLINE';
 
 interface CenterRosterViewProps {
   center: Center;
   childrenRecords: ChildRecord[];
   allCenters?: Center[];
   allChildren?: ChildRecord[];
+  attendanceRecords?: AttendanceRecord[];
   onBack: () => void;
   onEditCenter: () => void;
   onNewChild: (defaultType: BeneficiaryType) => void;
@@ -65,6 +75,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
   childrenRecords,
   allCenters = [],
   allChildren = [],
+  attendanceRecords = [],
   onBack,
   onEditCenter,
   onNewChild,
@@ -86,6 +97,14 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
   const [search, setSearch] = useState('');
   const [nsFilter, setNsFilter] = useState<NsFilter>('ALL');
   const [openStatusMenuId, setOpenStatusMenuId] = useState<string | null>(null);
+
+  const feedingSummary = useMemo(
+    () => getFacilityFeedingSummary(center, attendanceRecords),
+    [center, attendanceRecords]
+  );
+  const feedingEffectiveDay = feedingSummary.startDate
+    ? feedingSummary.autoElapsedDays
+    : Math.max(feedingSummary.loggedDays, attendanceDaysCount);
 
   const counts = useMemo(() => {
     const c = {
@@ -136,7 +155,20 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
     return { duplicatePairs: dupPairs, duplicateByChildId: dupMap, siblingByChildId: sibMap };
   }, [allChildren, allCenters, childrenRecords, center]);
 
-  const totalAuditAlerts = auditCount + duplicatePairs.length;
+  const nsAudit = useMemo(
+    () => auditNsDataIssues(childrenRecords, [center]),
+    [childrenRecords, center]
+  );
+
+  const nsIssuesByChildId = useMemo(() => {
+    const map = new Map<string, (typeof nsAudit.byChild)[number]>();
+    for (const row of nsAudit.byChild) {
+      map.set(row.child.id, row);
+    }
+    return map;
+  }, [nsAudit]);
+
+  const totalAuditAlerts = auditCount + duplicatePairs.length + nsAudit.byChild.length;
 
   const displayedRows = useMemo(() => {
     const byTab =
@@ -156,6 +188,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
       .filter(({ seq, child, who }) => {
         // NS Filter
         if (nsFilter === 'AT_RISK' && !who.isAtRisk) return false;
+        if (nsFilter === 'NS_DATA_ISSUES' && !nsIssuesByChildId.has(child.id)) return false;
         if (
           nsFilter === 'MISSING_BASELINE' &&
           child.baseline.weightKg !== null &&
@@ -188,7 +221,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
           String(seq) === q
         );
       });
-  }, [childrenRecords, activeTab, search, nsFilter]);
+  }, [childrenRecords, activeTab, search, nsFilter, nsIssuesByChildId]);
 
   const activePrintTarget: BeneficiaryType = activeTab === 'ALL' ? 'ORIGINAL' : activeTab;
 
@@ -226,6 +259,9 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
             </div>
             <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] truncate mt-1">
               {center.cityMunicipality}, {center.province} · {center.locationBarangay} · CDW: {center.cdwName}
+              {feedingSummary.startDate
+                ? ` · Feeding: ${formatDswdDate(feedingSummary.startDate)}–${formatDswdDate(feedingSummary.endDate)} (${feedingSummary.scheduleLabel})`
+                : ''}
             </p>
           </div>
         </div>
@@ -270,7 +306,11 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
           className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Utensils className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B]" />
-          Feeding (<span className="font-mono-num">{attendanceDaysCount}/120</span>)
+          Feeding (
+          <span className="font-mono-num">
+            Day {feedingEffectiveDay}/{feedingSummary.targetDays}
+          </span>
+          )
         </button>
         <button
           type="button"
@@ -379,6 +419,10 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
               [
                 { id: 'ALL', label: 'All NS' },
                 { id: 'AT_RISK', label: 'At-Risk NS' },
+                {
+                  id: 'NS_DATA_ISSUES',
+                  label: `NS Data Issues (${nsAudit.byChild.length})`,
+                },
                 { id: 'MISSING_BASELINE', label: 'Missing Baseline' },
                 { id: 'PENDING_MIDLINE', label: 'Pending Midline (90d)' },
                 { id: 'PENDING_ENDLINE', label: 'Pending Endline (180d)' },
@@ -390,7 +434,11 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                 onClick={() => setNsFilter(f.id)}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   nsFilter === f.id
-                    ? 'bg-[#DCE9FF] text-[#0A2454] dark:bg-[#1A335C] dark:text-[#DCE9FF] font-semibold'
+                    ? f.id === 'NS_DATA_ISSUES'
+                      ? 'bg-[#FFE0DF] text-[#B71C1C] dark:bg-[#441618] dark:text-[#FF9494] font-semibold'
+                      : 'bg-[#DCE9FF] text-[#0A2454] dark:bg-[#1A335C] dark:text-[#DCE9FF] font-semibold'
+                    : f.id === 'NS_DATA_ISSUES' && nsAudit.byChild.length > 0
+                    ? 'text-[#B71C1C] dark:text-[#FF9494] hover:bg-[#FFE0DF]/60 dark:hover:bg-[#441618]/60 font-semibold'
                     : 'text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735]'
                 }`}
               >
@@ -484,6 +532,24 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                               }`}
                         </button>
                       )}
+                      {nsIssuesByChildId.has(child.id) && (() => {
+                        const nsRow = nsIssuesByChildId.get(child.id)!;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => onEditChild(child, 4)}
+                            title={nsRow.issues.map((i) => `[${i.stage}] ${i.title}: ${i.detail}`).join(' | ')}
+                            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold hover:opacity-85 cursor-pointer ${
+                              nsRow.errorCount > 0
+                                ? 'bg-[#FFE0DF] dark:bg-[#441618] text-[#B71C1C] dark:text-[#FF9494]'
+                                : 'bg-[#FFF0D1] dark:bg-[#3D2B0D] text-[#9C5900] dark:text-[#FFCA6B]'
+                            }`}
+                          >
+                            <Activity className="w-3 h-3" />
+                            NS Issue ({nsRow.issues.length})
+                          </button>
+                        );
+                      })()}
                     </div>
                     <div className="mt-1 flex items-center gap-2 text-[11px] text-[#4B5669] dark:text-[#9AA7BC] font-mono-num">
                       <span>{child.childCode}</span>

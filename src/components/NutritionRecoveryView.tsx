@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   Check,
+  CheckCircle2,
   Download,
   FileText,
   Printer,
   Stethoscope,
+  Wrench,
   X,
 } from 'lucide-react';
 import { AppSettings, Center, ChildRecord, ReferralStatus } from '../types/bnis';
@@ -18,6 +22,7 @@ import {
   sortBeneficiariesOfficial,
   todayIsoDate,
 } from '../utils/formatters';
+import { auditNsDataIssues, nsIssueCodeLabel } from '../utils/nsDataQuality';
 import { generateOfficialPdf } from '../utils/pdfStudio';
 import { evaluateChildWho, formatZScore } from '../utils/whoGrowth';
 import { DswdDateInput } from './DswdDateInput';
@@ -27,6 +32,7 @@ interface NutritionRecoveryViewProps {
   childrenRecords: ChildRecord[];
   settings: AppSettings;
   onSaveChild: (child: ChildRecord) => Promise<void>;
+  onEditChildNs?: (child: ChildRecord) => void;
   onBack: () => void;
   onNotify: (msg: string) => void;
 }
@@ -38,10 +44,12 @@ export const NutritionRecoveryView: React.FC<NutritionRecoveryViewProps> = ({
   childrenRecords,
   settings,
   onSaveChild,
+  onEditChildNs,
   onBack,
   onNotify,
 }) => {
   const [activeMetric, setActiveMetric] = useState<MetricKey>('wfa');
+  const [nsIssueFilter, setNsIssueFilter] = useState<'ALL' | 'ERRORS' | 'GROWTH_ANOMALIES'>('ALL');
   const [editingChildId, setEditingChildId] = useState<string | null>(null);
   const [draftStatus, setDraftStatus] = useState<ReferralStatus>('PENDING');
   const [draftDate, setDraftDate] = useState<string>(todayIsoDate());
@@ -127,6 +135,26 @@ export const NutritionRecoveryView: React.FC<NutritionRecoveryViewProps> = ({
       recoveryPct: baselineAtRisk > 0 ? Math.round((recovered / baselineAtRisk) * 100) : 0,
     };
   }, [evaluations]);
+
+  // Nutritional Status (NS) Data Quality & Plausibility Audit
+  const nsAudit = useMemo(
+    () => auditNsDataIssues(centerChildren, [center]),
+    [centerChildren, center]
+  );
+
+  const filteredNsIssues = useMemo(() => {
+    if (nsIssueFilter === 'ALL') return nsAudit.byChild;
+    if (nsIssueFilter === 'ERRORS') {
+      return nsAudit.byChild.filter((row) => row.errorCount > 0);
+    }
+    const growthCodes = new Set([
+      'HEIGHT_DECREASE',
+      'RAPID_HEIGHT_INCREASE',
+      'RAPID_WEIGHT_INCREASE',
+      'RAPID_WEIGHT_DROP',
+    ]);
+    return nsAudit.byChild.filter((row) => row.issues.some((iss) => growthCodes.has(iss.code)));
+  }, [nsAudit, nsIssueFilter]);
 
   // Children needing referral attention (at-risk at Baseline or latest, OR already has a referral status logged)
   const referralCases = useMemo(
@@ -439,6 +467,177 @@ export const NutritionRecoveryView: React.FC<NutritionRecoveryViewProps> = ({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Dedicated Nutritional Status (NS) Data Issues Section */}
+      <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#CBD5E4] dark:border-[#2D394D] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              {nsAudit.byChild.length > 0 ? (
+                <AlertTriangle className="w-4 h-4 text-[#D32F2F] dark:text-[#FCA5A5]" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-[#6B9E2E] dark:text-[#A8D96B]" />
+              )}
+              <h2 className="text-sm font-bold text-[#141923] dark:text-[#F4F7FC]">
+                Nutritional Status (NS) Data Issues &amp; Plausibility Check ({nsAudit.byChild.length}{' '}
+                {nsAudit.byChild.length === 1 ? 'child' : 'children'})
+              </h2>
+              {nsAudit.errorCount > 0 && (
+                <span className="rounded px-2 py-0.5 text-[10px] font-bold uppercase bg-[#FFE0DF] text-[#B71C1C] dark:bg-[#441618] dark:text-[#FF9494] font-mono-num">
+                  {nsAudit.errorCount} Critical
+                </span>
+              )}
+              {nsAudit.warningCount > 0 && (
+                <span className="rounded px-2 py-0.5 text-[10px] font-bold uppercase bg-[#FFF0D1] text-[#9C5900] dark:bg-[#3D2B0D] dark:text-[#FFCA6B] font-mono-num">
+                  {nsAudit.warningCount} Warning
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-0.5">
+              Automatically flags decreased height, rapid midline/endline height or weight jumps,
+              sharp weight drops, swapped H/W values, WHO extreme Z-scores, and out-of-order dates.
+            </p>
+          </div>
+
+          {nsAudit.byChild.length > 0 && (
+            <div className="inline-flex rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] p-0.5 bg-[#F8FAFD] dark:bg-[#11161F] text-xs self-start lg:self-auto">
+              {(
+                [
+                  { id: 'ALL', label: `All (${nsAudit.byChild.length})` },
+                  {
+                    id: 'ERRORS',
+                    label: `Critical (${nsAudit.byChild.filter((r) => r.errorCount > 0).length})`,
+                  },
+                  { id: 'GROWTH_ANOMALIES', label: 'Height / Weight Jumps' },
+                ] as const
+              ).map((tabOpt) => (
+                <button
+                  key={tabOpt.id}
+                  type="button"
+                  onClick={() => setNsIssueFilter(tabOpt.id)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    nsIssueFilter === tabOpt.id
+                      ? 'bg-[#2962B2] text-white'
+                      : 'text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#141923] dark:hover:text-white'
+                  }`}
+                >
+                  {tabOpt.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {nsAudit.byChild.length === 0 ? (
+          <div className="p-7 text-center">
+            <CheckCircle2 className="w-8 h-8 text-[#6B9E2E] dark:text-[#A8D96B] mx-auto" />
+            <p className="text-sm font-semibold text-[#1F3806] dark:text-[#A8D96B] mt-2">
+              No Nutritional Status (NS) Data Issues Detected
+            </p>
+            <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-1">
+              All encoded Baseline, Midline (90d), and Endline (180d) height, weight, date, and WHO
+              Z-score entries passed plausibility checks.
+            </p>
+          </div>
+        ) : filteredNsIssues.length === 0 ? (
+          <div className="p-7 text-center text-xs text-[#4B5669] dark:text-[#A3B0C5]">
+            No records match the selected NS issue filter.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left border-collapse">
+              <thead>
+                <tr className="bg-[#F6F9FD] dark:bg-[#141A24] border-b border-[#CBD5E4] dark:border-[#2D394D] text-xs font-semibold text-[#4B5669] dark:text-[#A3B0C5]">
+                  <th className="py-2.5 px-4">Child Name &amp; Code</th>
+                  <th className="py-2.5 px-3">Measurements (Base → 90d → 180d)</th>
+                  <th className="py-2.5 px-3">Detected NS Data Issues</th>
+                  <th className="py-2.5 px-4 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E4EAF3] dark:divide-[#242F42]">
+                {filteredNsIssues.map((row) => {
+                  const fmtStage = (e: ChildRecord['baseline']) =>
+                    e.heightCm || e.weightKg
+                      ? `${e.heightCm ?? '—'}cm / ${e.weightKg ?? '—'}kg`
+                      : '—';
+                  return (
+                    <tr key={row.child.id} className="align-top">
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-[#141923] dark:text-[#F4F7FC]">
+                          {formatChildIntakeName(row.child)}
+                        </div>
+                        <div className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-0.5">
+                          <span className="font-mono-num">{row.child.childCode}</span> ·{' '}
+                          {row.child.sex} · DOB {formatDateInWords(row.child.dob) || '—'}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3 text-xs font-mono-num text-[#141923] dark:text-[#F4F7FC] space-y-0.5 whitespace-nowrap">
+                        <div>
+                          <span className="text-[#4B5669] dark:text-[#A3B0C5]">Base:</span>{' '}
+                          {fmtStage(row.child.baseline)}
+                        </div>
+                        <div>
+                          <span className="text-[#4B5669] dark:text-[#A3B0C5]">90d:</span>{' '}
+                          {fmtStage(row.child.midline90)}
+                        </div>
+                        <div>
+                          <span className="text-[#4B5669] dark:text-[#A3B0C5]">180d:</span>{' '}
+                          {fmtStage(row.child.endline180)}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3">
+                        <div className="space-y-2">
+                          {row.issues.map((iss) => (
+                            <div key={iss.id} className="text-xs space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {iss.severity === 'ERROR' ? (
+                                  <AlertCircle className="w-3.5 h-3.5 text-[#D32F2F] dark:text-[#FF9494] shrink-0" />
+                                ) : (
+                                  <AlertTriangle className="w-3.5 h-3.5 text-[#B45309] dark:text-[#FCD34D] shrink-0" />
+                                )}
+                                <span
+                                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                    iss.severity === 'ERROR'
+                                      ? 'bg-[#FFE0DF] text-[#B71C1C] dark:bg-[#441618] dark:text-[#FF9494]'
+                                      : 'bg-[#FFF0D1] text-[#9C5900] dark:bg-[#3D2B0D] dark:text-[#FFCA6B]'
+                                  }`}
+                                >
+                                  {nsIssueCodeLabel(iss.code)}
+                                </span>
+                                <span className="font-semibold text-[#141923] dark:text-[#F4F7FC]">
+                                  {iss.title}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-[#4B5669] dark:text-[#A3B0C5] pl-5">
+                                {iss.detail} — <em>{iss.suggestion}</em>
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        {onEditChildNs && (
+                          <button
+                            type="button"
+                            onClick={() => onEditChildNs(row.child)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#2962B2] hover:bg-[#1E4F94] text-white cursor-pointer"
+                          >
+                            <Wrench className="w-3.5 h-3.5" />
+                            Fix NS (Step 4)
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* At-Risk RHU / BHS Referral Follow-Up Table */}

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   Building2,
   Download,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { AppSettings, AttendanceRecord, Center, ChildRecord, PaperSize } from '../types/bnis';
 import { exportLguConsolidatedExcel } from '../utils/excelExport';
+import { getFacilityFeedingSummary } from '../utils/feedingSchedule';
 import {
   auditAllDuplicates,
   auditAllPossibleSiblings,
@@ -20,6 +22,7 @@ import {
   formatDateInWords,
   siblingReasonLabel,
 } from '../utils/formatters';
+import { auditNsDataIssues, nsIssueCodeLabel } from '../utils/nsDataQuality';
 import { generateLguConsolidatedPdf } from '../utils/pdfStudio';
 import { evaluateChildWho } from '../utils/whoGrowth';
 
@@ -45,7 +48,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
   const [paperSize, setPaperSize] = useState<PaperSize>(settings.defaultPaperSize || 'legal');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [previewPdf, setPreviewPdf] = useState<{ blobUrl: string; filename: string } | null>(null);
-  const [activeAuditDrawer, setActiveAuditDrawer] = useState<'none' | 'duplicates' | 'siblings'>('none');
+  const [activeAuditDrawer, setActiveAuditDrawer] = useState<'none' | 'duplicates' | 'siblings' | 'ns_issues'>('none');
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
@@ -102,6 +105,11 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
     [filteredChildren, filteredCenters]
   );
 
+  const lguNsAudit = useMemo(
+    () => auditNsDataIssues(filteredChildren, filteredCenters),
+    [filteredChildren, filteredCenters]
+  );
+
   const stats = useMemo(() => {
     const active = filteredChildren.filter((c) => c.beneficiaryType !== 'DROP_OUT');
     const orig = filteredChildren.filter((c) => c.beneficiaryType === 'ORIGINAL').length;
@@ -128,15 +136,23 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
     }
 
     const totalMeals = filteredAttendance.reduce((sum, a) => sum + a.presentChildIds.length, 0);
+    const centerFeedingSummaries = filteredCenters.map((c) =>
+      getFacilityFeedingSummary(c, filteredAttendance)
+    );
     const avgFeedingDays =
-      filteredCenters.length > 0
+      centerFeedingSummaries.length > 0
         ? Math.round(
-            filteredCenters.reduce(
-              (sum, c) => sum + filteredAttendance.filter((a) => a.centerId === c.id).length,
-              0
-            ) / filteredCenters.length
+            centerFeedingSummaries.reduce((sum, s) => sum + s.effectiveCycleDay, 0) /
+              centerFeedingSummaries.length
           )
         : 0;
+    const avgTargetFeedingDays =
+      centerFeedingSummaries.length > 0
+        ? Math.round(
+            centerFeedingSummaries.reduce((sum, s) => sum + s.targetDays, 0) /
+              centerFeedingSummaries.length
+          )
+        : 120;
 
     return {
       activeCount: active.length,
@@ -154,6 +170,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
       recoveryPct: baselineAtRisk > 0 ? Math.round((recovered / baselineAtRisk) * 100) : 0,
       totalMeals,
       avgFeedingDays,
+      avgTargetFeedingDays,
     };
   }, [filteredCenters, filteredChildren, filteredAttendance]);
 
@@ -234,7 +251,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
             LGU-Wide Consolidated Reports
           </h1>
           <p className="text-sm text-[#4B5669] dark:text-[#A3B0C5] mt-1">
-            Aggregate masterlist counts, WHO recovery status, cross-center duplicates, and 120-day meals across all facilities.
+            Aggregate masterlist counts, WHO recovery status, cross-center duplicates, and feeding cycle meals across all facilities.
           </p>
         </div>
 
@@ -332,10 +349,12 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
             </div>
 
             <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-6">
-              <p className="text-xs font-semibold text-[#4B5669] dark:text-[#A3B0C5]">120-Day Feeding Progress</p>
+              <p className="text-xs font-semibold text-[#4B5669] dark:text-[#A3B0C5]">Feeding Cycle Progress</p>
               <p className="text-3xl font-bold font-mono-num text-[#6B9E2E] dark:text-[#A8D96B] mt-2">
                 {stats.avgFeedingDays}{' '}
-                <span className="text-sm font-normal text-[#4B5669] dark:text-[#A3B0C5]">/ 120 avg days</span>
+                <span className="text-sm font-normal text-[#4B5669] dark:text-[#A3B0C5]">
+                  / {stats.avgTargetFeedingDays} avg days
+                </span>
               </p>
               <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-2 font-mono-num">
                 {stats.totalMeals.toLocaleString()} total meals logged
@@ -401,6 +420,18 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                   <Users className="w-4 h-4" />
                   {possibleSiblings.length} Possible Sibling{possibleSiblings.length > 1 ? 's' : ''} / Twin
                   {possibleSiblings.length > 1 ? 's' : ''}
+                </button>
+              )}
+              {lguNsAudit.byChild.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveAuditDrawer((prev) => (prev === 'ns_issues' ? 'none' : 'ns_issues'))
+                  }
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#FFF3EB] dark:bg-[#3A2116] text-[#B83B1A] dark:text-[#FFB196] border border-[#E05D3C]/45 whitespace-nowrap cursor-pointer"
+                >
+                  <Activity className="w-4 h-4" />
+                  {lguNsAudit.byChild.length} NS Data Issue{lguNsAudit.byChild.length > 1 ? 's' : ''} — Inspect
                 </button>
               )}
             </div>
@@ -571,6 +602,104 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
             </div>
           )}
 
+          {/* Expandable LGU-Wide NS Data Issues Panel */}
+          {activeAuditDrawer === 'ns_issues' && lguNsAudit.byChild.length > 0 && (
+            <div className="bg-white dark:bg-[#19202C] border border-[#E05D3C]/50 rounded-xl p-6 space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-sm font-bold text-[#B83B1A] dark:text-[#FFB196]">
+                    LGU-Wide Nutritional Status (NS) Data Issues ({lguNsAudit.byChild.length} children ·{' '}
+                    {lguNsAudit.issues.length} flags)
+                  </h3>
+                  <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-0.5">
+                    Flags height decreases, rapid Midline/Endline height or weight jumps, sharp weight drops, swapped
+                    height/weight, implausible WHO Z-scores, and invalid weighing dates across facilities.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveAuditDrawer('none')}
+                  className="p-1.5 rounded-lg text-[#4B5669] hover:bg-[#F2F5FA] dark:hover:bg-[#222B3B] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left border-collapse min-w-[920px]">
+                  <thead>
+                    <tr className="border-b border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#A3B0C5]">
+                      <th className="py-2.5 pr-4 font-semibold">Child &amp; Center</th>
+                      <th className="py-2.5 pr-4 font-semibold">Base → 90d → 180d</th>
+                      <th className="py-2.5 pr-4 font-semibold">Flagged NS Data Issues</th>
+                      <th className="py-2.5 font-semibold text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E4EAF3] dark:divide-[#242F42]">
+                    {lguNsAudit.byChild.map((row) => (
+                      <tr key={row.child.id}>
+                        <td className="py-3 pr-4 align-top">
+                          <div className="font-semibold text-[#141923] dark:text-[#F4F7FC]">
+                            {formatChildIntakeName(row.child)}
+                          </div>
+                          <div className="text-[11px] text-[#4B5669] dark:text-[#A3B0C5] font-mono-num mt-0.5">
+                            {row.centerName} · {row.child.childCode}
+                          </div>
+                        </td>
+                        <td className="py-3 pr-4 align-top font-mono-num text-[11px] text-[#4B5669] dark:text-[#A3B0C5] whitespace-nowrap">
+                          <div>
+                            Base: {row.child.baseline.heightCm ?? '—'}cm / {row.child.baseline.weightKg ?? '—'}kg
+                          </div>
+                          <div>
+                            90d: {row.child.midline90.heightCm ?? '—'}cm / {row.child.midline90.weightKg ?? '—'}kg
+                          </div>
+                          <div>
+                            180d: {row.child.endline180.heightCm ?? '—'}cm / {row.child.endline180.weightKg ?? '—'}kg
+                          </div>
+                        </td>
+                        <td className="py-3 pr-4 align-top space-y-1.5">
+                          {row.issues.map((issue) => (
+                            <div key={issue.id} className="space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span
+                                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                    issue.severity === 'ERROR'
+                                      ? 'bg-[#FFE0DF] text-[#B71C1C] dark:bg-[#441618] dark:text-[#FF9494]'
+                                      : 'bg-[#FFF0D1] text-[#9C5900] dark:bg-[#3D2B0D] dark:text-[#FFCA6B]'
+                                  }`}
+                                >
+                                  {issue.severity === 'ERROR' ? 'Critical' : 'Warning'}
+                                </span>
+                                <span className="rounded bg-[#E6EDF8] dark:bg-[#223047] px-1.5 py-0.5 text-[10px] font-semibold text-[#1B3A6B] dark:text-[#B4D0FF]">
+                                  {issue.stage}
+                                </span>
+                                <span className="font-semibold text-[#141923] dark:text-[#F4F7FC]">
+                                  {nsIssueCodeLabel(issue.code)}: {issue.title}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[#4B5669] dark:text-[#A3B0C5]">
+                                {issue.detail}
+                              </div>
+                            </div>
+                          ))}
+                        </td>
+                        <td className="py-3 text-right align-top whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => onOpenCenter(row.child.centerId)}
+                            className="text-xs font-semibold text-[#2962B2] dark:text-[#8FB8FF] hover:underline cursor-pointer"
+                          >
+                            Open Center
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* Center-by-Center Consolidation Table */}
           <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-[#CBD5E4] dark:border-[#2D394D] flex flex-wrap items-center justify-between gap-2">
@@ -613,7 +742,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                     const f = active.filter((ch) => ch.sex === 'F').length;
                     const risk = active.filter((ch) => evaluateChildWho(ch).isAtRisk).length;
                     const bnis = cKids.filter((ch) => ch.bnisEncoded).length;
-                    const daysFed = filteredAttendance.filter((a) => a.centerId === c.id).length;
+                    const feedSummary = getFacilityFeedingSummary(c, filteredAttendance);
 
                     return (
                       <tr
@@ -675,7 +804,12 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                           {bnis}/{cKids.length}
                         </td>
                         <td className="py-3 px-3 text-center font-mono-num text-xs text-[#6B9E2E] dark:text-[#A8D96B] font-semibold">
-                          {daysFed}/120
+                          <div>
+                            {feedSummary.effectiveCycleDay}/{feedSummary.targetDays}
+                          </div>
+                          <div className="text-[10px] font-normal text-[#4B5669] dark:text-[#A3B0C5]">
+                            {feedSummary.scheduleLabel}
+                          </div>
                         </td>
                         <td className="py-3 px-4 text-right">
                           <button

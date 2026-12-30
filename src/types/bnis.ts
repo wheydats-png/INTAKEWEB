@@ -39,6 +39,14 @@ export interface Center {
   approvedByName: string;
   approvedByTitle?: string;
   approvedByDate: string;
+
+  // Per-facility feeding schedule & auto-counting configuration
+  feedingTargetDays?: number; // default 120
+  feedingStartDate?: string; // ISO YYYY-MM-DD
+  feedingEndDate?: string; // ISO YYYY-MM-DD (auto-computed from start + target + Sat/Sun)
+  feedingIncludeSaturday?: boolean; // default false
+  feedingIncludeSunday?: boolean; // default false
+
   createdAt: string;
   updatedAt: string;
 }
@@ -96,6 +104,10 @@ export interface ChildRecord {
   referralDate?: string; // ISO YYYY-MM-DD
   referralFacility?: string;
   referralNotes?: string;
+
+  // v1.3.1: Transferee previous-center feeding carry-over (strictly additive)
+  previousFeedingDays?: number;
+  previousCenterName?: string;
 
   createdAt: string;
   updatedAt: string;

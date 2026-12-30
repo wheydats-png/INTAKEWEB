@@ -225,6 +225,19 @@ function sanitizeCenter(raw: unknown): Center | null {
     approvedByName: asCleanStr(r.approvedByName, 120),
     approvedByTitle: asCleanStr(r.approvedByTitle, 120) || undefined,
     approvedByDate: asCleanStr(r.approvedByDate, 20),
+    feedingTargetDays:
+      typeof r.feedingTargetDays === 'number' &&
+      Number.isFinite(r.feedingTargetDays) &&
+      r.feedingTargetDays >= 1 &&
+      r.feedingTargetDays <= 365
+        ? Math.round(r.feedingTargetDays)
+        : undefined,
+    feedingStartDate: asCleanStr(r.feedingStartDate, 20) || undefined,
+    feedingEndDate: asCleanStr(r.feedingEndDate, 20) || undefined,
+    feedingIncludeSaturday:
+      typeof r.feedingIncludeSaturday === 'boolean' ? r.feedingIncludeSaturday : undefined,
+    feedingIncludeSunday:
+      typeof r.feedingIncludeSunday === 'boolean' ? r.feedingIncludeSunday : undefined,
     createdAt: asCleanStr(r.createdAt, 40, now) || now,
     updatedAt: asCleanStr(r.updatedAt, 40, now) || now,
   };
@@ -303,6 +316,14 @@ function sanitizeChild(raw: unknown): ChildRecord | null {
     referralDate: asCleanStr(r.referralDate, 20) || undefined,
     referralFacility: asCleanStr(r.referralFacility, 140) || undefined,
     referralNotes: asCleanStr(r.referralNotes, 400) || undefined,
+    previousFeedingDays:
+      typeof r.previousFeedingDays === 'number' &&
+      Number.isFinite(r.previousFeedingDays) &&
+      r.previousFeedingDays >= 0 &&
+      r.previousFeedingDays <= 365
+        ? Math.round(r.previousFeedingDays)
+        : undefined,
+    previousCenterName: asCleanStr(r.previousCenterName, 160) || undefined,
     createdAt: asCleanStr(r.createdAt, 40, now) || now,
     updatedAt: asCleanStr(r.updatedAt, 40, now) || now,
   };
