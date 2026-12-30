@@ -2,7 +2,7 @@ export type Sex = 'M' | 'F';
 
 export type FacilityCategory = 'CDC' | 'SNP';
 
-export type BeneficiaryType = 'ORIGINAL' | 'ADDITIONAL' | 'REPLACEMENT' | 'DROP_OUT';
+export type BeneficiaryType = 'ORIGINAL' | 'ADDITIONAL' | 'REPLACEMENT' | 'TRANSFEREE' | 'DROP_OUT';
 
 export type PaperSize = 'legal' | 'folio' | 'a4';
 

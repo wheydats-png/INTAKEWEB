@@ -4,7 +4,7 @@ import { Center, ChildRecord } from '../types/bnis';
 import {
   beneficiaryTypeLabel,
   formatChildIntakeName,
-  formatDswdDate,
+  formatDateInWords,
   formatParentIntakeName,
   sortBeneficiariesOfficial,
 } from '../utils/formatters';
@@ -145,7 +145,7 @@ export const BnisTrackerView: React.FC<BnisTrackerViewProps> = ({
         {filtered.map((child, idx) => {
           const fullName = formatChildIntakeName(child);
           const parentName = formatParentIntakeName(child);
-          const dobFmt = formatDswdDate(child.dob);
+          const dobFmt = formatDateInWords(child.dob);
           const measText = [
             child.baseline.weightKg ? `Base: ${child.baseline.weightKg}kg / ${child.baseline.heightCm ?? '—'}cm` : '',
             child.midline90.weightKg ? `90d: ${child.midline90.weightKg}kg / ${child.midline90.heightCm ?? '—'}cm` : '',

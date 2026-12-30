@@ -41,9 +41,8 @@ import { hashLocalPin, verifyLocalPin } from '../utils/formatters';
 import {
   parseAndSanitizeBackupFile,
   sanitizeUploadedLogoImage,
-  validateSafeHttpsUpdateUrl,
 } from '../utils/security';
-import { APP_VERSION, DEFAULT_UPDATE_FEED_URL, applyPwaUpdateNow } from '../utils/updater';
+import { APP_VERSION, applyPwaUpdateNow } from '../utils/updater';
 import { BagongPilipinasLogo } from './BagongPilipinasLogo';
 import { BatangNutriCareLogo } from './BatangNutriCareLogo';
 
@@ -130,9 +129,6 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
   const [vaultMsg, setVaultMsg] = useState<string | null>(null);
 
   const [logoError, setLogoError] = useState<string | null>(null);
-
-  const [feedUrlDraft, setFeedUrlDraft] = useState(settings.updateFeedUrl || DEFAULT_UPDATE_FEED_URL);
-  const [feedUrlError, setFeedUrlError] = useState<string | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState(false);
 
   const [currentPin, setCurrentPin] = useState('');
@@ -148,10 +144,6 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
   useEffect(() => {
     void storageAdapter.getStorageInfo().then(setStorageInfo);
   }, []);
-
-  useEffect(() => {
-    setFeedUrlDraft(settings.updateFeedUrl || DEFAULT_UPDATE_FEED_URL);
-  }, [settings.updateFeedUrl]);
 
   const handleEncryptedExportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -317,21 +309,6 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
       await onUpdateSettings({ bagongPilipinasLogoDataUrl: sanitized.dataUrl });
       onNotify('Custom Bagong Pilipinas emblem uploaded for PDF headers.');
     }
-  };
-
-  const handleSaveFeedAndCheck = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedUrlError(null);
-    const candidate = feedUrlDraft.trim() || DEFAULT_UPDATE_FEED_URL;
-    const check = validateSafeHttpsUpdateUrl(candidate);
-    if (!check.valid) {
-      setFeedUrlError(check.error || 'Invalid HTTPS URL.');
-      return;
-    }
-    const cleanUrl = check.normalized || DEFAULT_UPDATE_FEED_URL;
-    setFeedUrlDraft(cleanUrl);
-    await onUpdateSettings({ updateFeedUrl: cleanUrl });
-    await onCheckForUpdates(cleanUrl);
   };
 
   const handleInstallDesktopUpdate = async () => {
@@ -626,7 +603,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
                     : updateState.status === 'offline'
                     ? 'Offline Mode Active'
                     : updateState.status === 'unconfigured'
-                    ? 'Release Feed URL Not Configured Yet'
+                    ? 'Update Service Unavailable'
                     : 'Update Check Notice'}
                 </p>
                 <span className="text-[11px] font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">
@@ -673,40 +650,9 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
           </div>
         )}
 
-        {/* Release Feed URL Configuration */}
-        <form
-          onSubmit={(e) => void handleSaveFeedAndCheck(e)}
-          className="pt-4 border-t border-[#CBD5E4]/70 dark:border-[#2D394D] space-y-2.5"
-        >
-          <label className="block text-xs font-semibold text-[#141923] dark:text-[#EDF2FA]">
-            Official Release Feed URL (GitHub Releases API or DSWD XII HTTPS Update Manifest)
-          </label>
-          <div className="flex flex-col sm:flex-row gap-2.5">
-            <input
-              type="url"
-              value={feedUrlDraft}
-              onChange={(e) => {
-                setFeedUrlDraft(e.target.value);
-                setFeedUrlError(null);
-              }}
-              placeholder={DEFAULT_UPDATE_FEED_URL}
-              className="flex-1 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] px-3.5 py-2 text-xs font-mono-num text-[#141923] dark:text-[#EDF2FA] focus:border-[#2962B2] focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={checkingUpdate}
-              className="rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#1F2735] px-4 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] whitespace-nowrap cursor-pointer"
-            >
-              Save URL &amp; Check Now
-            </button>
-          </div>
-          {feedUrlError && (
-            <p className="text-xs font-medium text-[#D32F2F] dark:text-[#FF9494]">{feedUrlError}</p>
-          )}
-          <p className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC]">
-            Pre-configured to your official GitHub Releases feed (<span className="font-mono-num">wheydats-png/INTAKEWEB</span>). Staff simply click <strong>Check for System Updates</strong> to upgrade in-place without uninstalling.
-          </p>
-        </form>
+        <div className="pt-3 border-t border-[#CBD5E4]/70 dark:border-[#2D394D] text-[11px] text-[#4B5669] dark:text-[#9AA7BC]">
+          The official update channel is built in automatically. Click <strong>Check for System Updates</strong> whenever you have an internet connection to upgrade in-place safely.
+        </div>
       </section>
 
       {/* 3. Official Government PDF Letterhead & Display Preferences (Clean Hairline Dividers, Zero Nested Cards) */}

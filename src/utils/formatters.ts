@@ -24,6 +24,21 @@ export const MONTH_NAMES_UPPER = [
   'DECEMBER',
 ];
 
+export const MONTH_NAMES_TITLE = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
 const MONTH_ABBR_MAP: Record<string, number> = {
   JAN: 1,
   JANUARY: 1,
@@ -125,6 +140,20 @@ export function formatDswdDate(isoDate: string | null | undefined): string {
   const day = parts[2].padStart(2, '0');
   if (monthIdx < 0 || monthIdx > 11 || isNaN(monthIdx)) return isoDate;
   return `${MONTH_NAMES_UPPER[monthIdx]}/${day}/${year}`;
+}
+
+/**
+ * Converts ISO YYYY-MM-DD to full words (e.g., "January 15, 2022") for Date of Birth display & encoding.
+ */
+export function formatDateInWords(isoDate: string | null | undefined): string {
+  if (!isoDate) return '';
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  const year = parts[0];
+  const monthIdx = parseInt(parts[1], 10) - 1;
+  const dayNum = parseInt(parts[2], 10);
+  if (monthIdx < 0 || monthIdx > 11 || isNaN(monthIdx) || isNaN(dayNum)) return isoDate;
+  return `${MONTH_NAMES_TITLE[monthIdx]} ${dayNum}, ${year}`;
 }
 
 /**
@@ -267,6 +296,8 @@ export function beneficiaryTypeLabel(type: BeneficiaryType): string {
       return 'Additional';
     case 'REPLACEMENT':
       return 'Replacement';
+    case 'TRANSFEREE':
+      return 'Transferee';
     case 'DROP_OUT':
       return 'Drop Out';
   }

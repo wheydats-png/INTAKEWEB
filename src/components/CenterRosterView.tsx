@@ -15,6 +15,7 @@ import {
   Scale,
   Search,
   Trash2,
+  UserCheck,
   UserPlus,
   Users,
   Utensils,
@@ -25,7 +26,7 @@ import {
   beneficiaryTypeLabel,
   calculateAgeInDays,
   formatChildIntakeName,
-  formatDswdDate,
+  formatDateInWords,
   formatParentIntakeName,
   sortBeneficiariesOfficial,
 } from '../utils/formatters';
@@ -51,6 +52,7 @@ interface CenterRosterViewProps {
   onOpenBnisTracker: () => void;
   onOpenAudit: () => void;
   onOpenQrScanner: () => void;
+  onOpenReEnroll: () => void;
   onQuickPrintList: (listType: BeneficiaryType) => void;
   onOpenDocumentStudio: () => void;
   attendanceDaysCount?: number;
@@ -73,6 +75,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
   onOpenBnisTracker,
   onOpenAudit,
   onOpenQrScanner,
+  onOpenReEnroll,
   onQuickPrintList,
   onOpenDocumentStudio,
   attendanceDaysCount = 0,
@@ -83,7 +86,14 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
   const [openStatusMenuId, setOpenStatusMenuId] = useState<string | null>(null);
 
   const counts = useMemo(() => {
-    const c = { ORIGINAL: 0, ADDITIONAL: 0, REPLACEMENT: 0, DROP_OUT: 0, ALL: childrenRecords.length };
+    const c = {
+      ORIGINAL: 0,
+      ADDITIONAL: 0,
+      REPLACEMENT: 0,
+      TRANSFEREE: 0,
+      DROP_OUT: 0,
+      ALL: childrenRecords.length,
+    };
     for (const ch of childrenRecords) {
       c[ch.beneficiaryType]++;
     }
@@ -280,6 +290,15 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
         </button>
         <button
           type="button"
+          onClick={onOpenReEnroll}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#0D7A7A]/40 dark:border-[#8BE6E4]/30 bg-[#D7F3F2]/40 dark:bg-[#123A3B]/40 px-3 py-2 text-xs font-semibold text-[#084C4C] dark:text-[#8BE6E4] hover:bg-[#D7F3F2]/80 dark:hover:bg-[#123A3B]/80 whitespace-nowrap shrink-0 cursor-pointer"
+          title="Re-enroll continuing children from a previous cycle year into this center"
+        >
+          <UserCheck className="w-3.5 h-3.5" />
+          Re-Enroll Prev. Cycle
+        </button>
+        <button
+          type="button"
           onClick={onOpenQrScanner}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
         >
@@ -290,13 +309,14 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
 
       {/* Pinned Roster Status Tabs + Search & NS Filters */}
       <div className="sticky top-0 z-20 rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-6 py-4 space-y-3.5">
-        {/* 4 Dedicated Lists + All Lists Tab Bar */}
+        {/* 5 Dedicated Lists + All Lists Tab Bar */}
         <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
           {(
             [
               { id: 'ORIGINAL', label: 'Original', count: counts.ORIGINAL },
               { id: 'ADDITIONAL', label: 'Additional', count: counts.ADDITIONAL },
               { id: 'REPLACEMENT', label: 'Replacement', count: counts.REPLACEMENT },
+              { id: 'TRANSFEREE', label: 'Transferee', count: counts.TRANSFEREE },
               { id: 'DROP_OUT', label: 'Drop Out', count: counts.DROP_OUT },
               { id: 'ALL', label: 'All Lists', count: counts.ALL },
             ] as { id: RosterTab; label: string; count: number }[]
@@ -315,6 +335,8 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                       ? 'bg-[#6B9E2E] text-white'
                       : tab.id === 'REPLACEMENT'
                       ? 'bg-[#E05D3C] text-white'
+                      : tab.id === 'TRANSFEREE'
+                      ? 'bg-[#0D7A7A] text-white'
                       : 'bg-[#2962B2] text-white'
                     : 'text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735]'
                 }`}
@@ -445,9 +467,9 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                     {child.sex}
                   </td>
 
-                  <td className="py-3.5 px-4 font-mono-num">
-                    <div className="text-[#141923] dark:text-[#EDF2FA]">{formatDswdDate(child.dob) || '—'}</div>
-                    <div className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
+                  <td className="py-3.5 px-4">
+                    <div className="font-medium text-[#141923] dark:text-[#EDF2FA]">{formatDateInWords(child.dob) || '—'}</div>
+                    <div className="text-[11px] font-mono-num text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
                       {ageDays !== null ? `${ageDays} days` : 'No DOB'}
                     </div>
                   </td>
@@ -553,6 +575,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                                 { id: 'ORIGINAL', label: 'Original List' },
                                 { id: 'ADDITIONAL', label: 'Additional List' },
                                 { id: 'REPLACEMENT', label: 'Replacement List' },
+                                { id: 'TRANSFEREE', label: 'Transferee List' },
                                 { id: 'DROP_OUT', label: 'Drop Out List' },
                               ] as { id: BeneficiaryType; label: string }[]
                             ).map((opt) => (
@@ -609,14 +632,24 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                       : 'Encode a child record using the guided 4-step intake wizard.'}
                   </p>
                   {!search && nsFilter === 'ALL' && (
-                    <button
-                      type="button"
-                      onClick={() => onNewChild(activeTab === 'ALL' ? 'ORIGINAL' : activeTab)}
-                      className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#215195] cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4" />
-                      Encode First {activeTab === 'ALL' ? 'Child' : beneficiaryTypeLabel(activeTab)} Beneficiary
-                    </button>
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => onNewChild(activeTab === 'ALL' ? 'ORIGINAL' : activeTab)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#215195] cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        Encode First {activeTab === 'ALL' ? 'Child' : beneficiaryTypeLabel(activeTab)} Beneficiary
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onOpenReEnroll}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#0D7A7A]/50 bg-[#D7F3F2]/50 dark:bg-[#123A3B]/50 px-4 py-2 text-xs font-semibold text-[#084C4C] dark:text-[#8BE6E4] hover:bg-[#D7F3F2] dark:hover:bg-[#123A3B] cursor-pointer"
+                      >
+                        <UserCheck className="w-4 h-4" />
+                        Re-Enroll from Previous Cycle
+                      </button>
+                    </div>
                   )}
                 </td>
               </tr>

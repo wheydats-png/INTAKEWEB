@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, X } from 'lucide-react';
 import {
+  MONTH_NAMES_TITLE,
   MONTH_NAMES_UPPER,
+  formatDateInWords,
   formatDswdDate,
   parseDswdDateInput,
   todayIsoDate,
@@ -10,6 +12,7 @@ import {
 interface DswdDateInputProps {
   value: string; // Canonical ISO YYYY-MM-DD or ''
   onChange: (isoDate: string) => void;
+  displayFormat?: 'slash' | 'words'; // 'slash' = MMMM/DD/YYYY, 'words' = January 15, 2022
   placeholder?: string;
   compact?: boolean;
   className?: string;
@@ -26,7 +29,8 @@ function getDaysInMonth(year: number, month1To12: number): number {
 export const DswdDateInput: React.FC<DswdDateInputProps> = ({
   value,
   onChange,
-  placeholder = 'MMMM/DD/YYYY',
+  displayFormat = 'slash',
+  placeholder,
   compact = false,
   className = '',
   inputRef,
@@ -34,16 +38,20 @@ export const DswdDateInput: React.FC<DswdDateInputProps> = ({
   ariaLabel,
   allowClear = true,
 }) => {
-  const [text, setText] = useState<string>(() => (value ? formatDswdDate(value) : ''));
+  const isWords = displayFormat === 'words';
+  const formatIso = (iso: string) => (isWords ? formatDateInWords(iso) : formatDswdDate(iso));
+  const resolvedPlaceholder = placeholder || (isWords ? 'January 15, 2022' : 'MMMM/DD/YYYY');
+
+  const [text, setText] = useState<string>(() => (value ? formatIso(value) : ''));
   const [invalid, setInvalid] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
 
-  // Sync external ISO value into MMMM/DD/YYYY text
+  // Sync external ISO value into formatted display text
   useEffect(() => {
-    setText(value ? formatDswdDate(value) : '');
+    setText(value ? (isWords ? formatDateInWords(value) : formatDswdDate(value)) : '');
     setInvalid(false);
-  }, [value]);
+  }, [value, isWords]);
 
   // Close picker when clicking outside
   useEffect(() => {
@@ -89,7 +97,7 @@ export const DswdDateInput: React.FC<DswdDateInputProps> = ({
     const parsed = parseDswdDateInput(trimmed);
     if (parsed) {
       setInvalid(false);
-      setText(formatDswdDate(parsed));
+      setText(formatIso(parsed));
       if (parsed !== value) onChange(parsed);
     } else {
       setInvalid(true);
@@ -106,7 +114,7 @@ export const DswdDateInput: React.FC<DswdDateInputProps> = ({
     setSelMonth(m);
     setSelDay(clampedDay);
     setInvalid(false);
-    setText(formatDswdDate(iso));
+    setText(formatIso(iso));
     onChange(iso);
   };
 
@@ -124,9 +132,19 @@ export const DswdDateInput: React.FC<DswdDateInputProps> = ({
     return list;
   }, [currentYear, selYear]);
 
+  const monthLabels = isWords ? MONTH_NAMES_TITLE : MONTH_NAMES_UPPER;
+  const clampedSelDay = Math.min(selDay, daysInSelectedMonth);
+  const previewHeader = isWords
+    ? `${MONTH_NAMES_TITLE[selMonth - 1]} ${clampedSelDay}, ${selYear}`
+    : `${MONTH_NAMES_UPPER[selMonth - 1]}/${String(clampedSelDay).padStart(2, '0')}/${selYear}`;
+
   const baseInputClasses = compact
-    ? 'w-full h-8 pl-2 pr-7 rounded bg-white dark:bg-[#141A24] border text-xs font-mono-num uppercase text-[#141923] dark:text-[#EDF2FA] placeholder:normal-case placeholder:text-[#4B5669]/60 focus:border-[#2962B2] dark:focus:border-[#8FB8FF] focus:outline-none'
-    : 'w-full rounded-lg border bg-white dark:bg-[#11161F] pl-3 pr-9 py-2 text-sm font-mono-num uppercase text-[#141923] dark:text-[#EDF2FA] placeholder:normal-case placeholder:text-[#4B5669]/60 focus:border-[#2962B2] dark:focus:border-[#8FB8FF] focus:outline-none';
+    ? `w-full h-8 pl-2 pr-7 rounded bg-white dark:bg-[#141A24] border text-xs ${
+        isWords ? '' : 'font-mono-num uppercase'
+      } text-[#141923] dark:text-[#EDF2FA] placeholder:normal-case placeholder:text-[#4B5669]/60 focus:border-[#2962B2] dark:focus:border-[#8FB8FF] focus:outline-none`
+    : `w-full rounded-lg border bg-white dark:bg-[#11161F] pl-3 pr-9 py-2 text-sm ${
+        isWords ? '' : 'font-mono-num uppercase'
+      } text-[#141923] dark:text-[#EDF2FA] placeholder:normal-case placeholder:text-[#4B5669]/60 focus:border-[#2962B2] dark:focus:border-[#8FB8FF] focus:outline-none`;
 
   return (
     <div ref={wrapperRef} className={`relative ${className}`}>
@@ -134,8 +152,8 @@ export const DswdDateInput: React.FC<DswdDateInputProps> = ({
         ref={inputRef}
         type="text"
         value={text}
-        aria-label={ariaLabel || 'Date in MMMM/DD/YYYY format'}
-        placeholder={placeholder}
+        aria-label={ariaLabel || (isWords ? 'Date in words (e.g., January 15, 2022)' : 'Date in MMMM/DD/YYYY format')}
+        placeholder={resolvedPlaceholder}
         onChange={(e) => {
           const next = e.target.value;
           setText(next);
@@ -169,7 +187,7 @@ export const DswdDateInput: React.FC<DswdDateInputProps> = ({
         type="button"
         tabIndex={-1}
         onClick={openPicker}
-        title="Pick Month / Day / Year (MMMM/DD/YYYY)"
+        title={isWords ? 'Pick Month, Day, Year (in words)' : 'Pick Month / Day / Year (MMMM/DD/YYYY)'}
         aria-label="Open date picker"
         className={`absolute top-1/2 -translate-y-1/2 text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#2962B2] dark:hover:text-[#8FB8FF] cursor-pointer ${
           compact ? 'right-1.5 p-0.5' : 'right-2.5 p-1'
@@ -180,17 +198,17 @@ export const DswdDateInput: React.FC<DswdDateInputProps> = ({
 
       {invalid && !compact && (
         <p className="mt-1 text-[11px] font-medium text-[#D32F2F] dark:text-[#FF9494]">
-          Use MMMM/DD/YYYY (e.g., JANUARY/15/2026) or click the calendar icon.
+          {isWords
+            ? 'Type date in words (e.g., January 15, 2022) or click the calendar icon.'
+            : 'Use MMMM/DD/YYYY (e.g., JANUARY/15/2026) or click the calendar icon.'}
         </p>
       )}
 
       {pickerOpen && (
         <div className="absolute left-0 mt-1.5 z-50 w-72 rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] p-3.5 shadow-xl space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold text-[#141923] dark:text-[#EDF2FA] font-mono-num">
-              {`${MONTH_NAMES_UPPER[selMonth - 1]}/${String(
-                Math.min(selDay, daysInSelectedMonth)
-              ).padStart(2, '0')}/${selYear}`}
+            <span className={`text-xs font-bold text-[#141923] dark:text-[#EDF2FA] ${isWords ? '' : 'font-mono-num'}`}>
+              {previewHeader}
             </span>
             <button
               type="button"
@@ -205,14 +223,14 @@ export const DswdDateInput: React.FC<DswdDateInputProps> = ({
           <div className="grid grid-cols-12 gap-2">
             <div className="col-span-6">
               <label className="block text-[10px] font-semibold text-[#4B5669] dark:text-[#9AA7BC] mb-1">
-                Month (MMMM)
+                Month
               </label>
               <select
                 value={selMonth}
                 onChange={(e) => applyPickerSelection(selYear, parseInt(e.target.value, 10), selDay)}
                 className="w-full h-8 px-2 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] text-xs font-semibold text-[#141923] dark:text-[#EDF2FA]"
               >
-                {MONTH_NAMES_UPPER.map((mName, idx) => (
+                {monthLabels.map((mName, idx) => (
                   <option key={mName} value={idx + 1}>
                     {mName}
                   </option>
@@ -222,16 +240,16 @@ export const DswdDateInput: React.FC<DswdDateInputProps> = ({
 
             <div className="col-span-3">
               <label className="block text-[10px] font-semibold text-[#4B5669] dark:text-[#9AA7BC] mb-1">
-                Day (DD)
+                Day
               </label>
               <select
-                value={Math.min(selDay, daysInSelectedMonth)}
+                value={clampedSelDay}
                 onChange={(e) => applyPickerSelection(selYear, selMonth, parseInt(e.target.value, 10))}
                 className="w-full h-8 px-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] text-xs font-mono-num font-semibold text-[#141923] dark:text-[#EDF2FA]"
               >
                 {Array.from({ length: daysInSelectedMonth }, (_, i) => i + 1).map((d) => (
                   <option key={d} value={d}>
-                    {String(d).padStart(2, '0')}
+                    {isWords ? String(d) : String(d).padStart(2, '0')}
                   </option>
                 ))}
               </select>

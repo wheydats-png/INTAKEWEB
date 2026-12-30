@@ -4,6 +4,7 @@ import {
   beneficiaryTypeLabel,
   calculateAgeInDays,
   formatChildIntakeName,
+  formatDateInWords,
   formatDswdDate,
   formatParentIntakeName,
   referralStatusLabel,
@@ -37,7 +38,7 @@ function buildMasterlistRows(center: Center, records: ChildRecord[]): Record<str
       'Beneficiary List': beneficiaryTypeLabel(c.beneficiaryType),
       'Child Full Name (FIRST, MIDDLE, LAST)': formatChildIntakeName(c),
       Sex: c.sex,
-      'Date of Birth (MMMM/DD/YYYY)': formatDswdDate(c.dob),
+      'Date of Birth': formatDateInWords(c.dob),
       'Exact Age (Days)': calculateAgeInDays(c.dob, c.baseline.date) ?? '',
       'Child PSN / PhilSys #': c.childPsn,
       'Disability Type': c.disabilityType,
@@ -102,7 +103,7 @@ function buildWhoStatusRows(
       'Beneficiary List': beneficiaryTypeLabel(c.beneficiaryType),
       'Child Full Name': formatChildIntakeName(c),
       Sex: c.sex,
-      'DOB (MMMM/DD/YYYY)': formatDswdDate(c.dob),
+      'Date of Birth': formatDateInWords(c.dob),
       'Base WFA Z': formatZScore(who.baseline.wfa.zScore),
       'Base WFA Class': who.baseline.wfa.label,
       'Base HFA Z': formatZScore(who.baseline.hfa.zScore),
@@ -190,7 +191,7 @@ function buildStyledSheet(sheetName: string, rows: Record<string, string | numbe
 }
 
 /**
- * Generates and downloads the 5-tab official offline Excel (.xlsx) workbook using
+ * Generates and downloads the 6-tab official offline Excel (.xlsx) workbook using
  * write-excel-file (zero SheetJS advisories) with formula-injection protection.
  */
 export async function exportCenterExcelWorkbook(center: Center, children: ChildRecord[]): Promise<string> {
@@ -201,6 +202,7 @@ export async function exportCenterExcelWorkbook(center: Center, children: ChildR
     buildStyledSheet('WHO_Nutritional_Status', buildWhoStatusRows(children)),
     buildStyledSheet('Additional_List', buildMasterlistRows(center, filterBy('ADDITIONAL'))),
     buildStyledSheet('Replacement_List', buildMasterlistRows(center, filterBy('REPLACEMENT'))),
+    buildStyledSheet('Transferee_List', buildMasterlistRows(center, filterBy('TRANSFEREE'))),
     buildStyledSheet('DropOut_List', buildMasterlistRows(center, filterBy('DROP_OUT'))),
   ];
 
@@ -229,6 +231,7 @@ export async function exportLguConsolidatedExcel(
     const orig = cKids.filter((ch) => ch.beneficiaryType === 'ORIGINAL').length;
     const add = cKids.filter((ch) => ch.beneficiaryType === 'ADDITIONAL').length;
     const rep = cKids.filter((ch) => ch.beneficiaryType === 'REPLACEMENT').length;
+    const trans = cKids.filter((ch) => ch.beneficiaryType === 'TRANSFEREE').length;
     const drop = cKids.filter((ch) => ch.beneficiaryType === 'DROP_OUT').length;
     const male = active.filter((ch) => ch.sex === 'M').length;
     const female = active.filter((ch) => ch.sex === 'F').length;
@@ -248,6 +251,7 @@ export async function exportLguConsolidatedExcel(
       Original: orig,
       Additional: add,
       Replacement: rep,
+      Transferee: trans,
       'Drop Out': drop,
       'Active Male': male,
       'Active Female': female,

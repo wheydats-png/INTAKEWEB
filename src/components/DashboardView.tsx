@@ -53,11 +53,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     let bnisEncoded = 0;
     const perCenter = new Map<
       string,
-      { total: number; original: number; additional: number; replacement: number; dropOut: number; atRisk: number; encoded: number }
+      {
+        total: number;
+        original: number;
+        additional: number;
+        replacement: number;
+        transferee: number;
+        dropOut: number;
+        atRisk: number;
+        encoded: number;
+      }
     >();
 
     for (const c of centers) {
-      perCenter.set(c.id, { total: 0, original: 0, additional: 0, replacement: 0, dropOut: 0, atRisk: 0, encoded: 0 });
+      perCenter.set(c.id, {
+        total: 0,
+        original: 0,
+        additional: 0,
+        replacement: 0,
+        transferee: 0,
+        dropOut: 0,
+        atRisk: 0,
+        encoded: 0,
+      });
     }
 
     for (const ch of childrenRecords) {
@@ -71,6 +89,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         if (ch.beneficiaryType === 'ORIGINAL') bucket.original++;
         if (ch.beneficiaryType === 'ADDITIONAL') bucket.additional++;
         if (ch.beneficiaryType === 'REPLACEMENT') bucket.replacement++;
+        if (ch.beneficiaryType === 'TRANSFEREE') bucket.transferee++;
         if (ch.beneficiaryType === 'DROP_OUT') bucket.dropOut++;
         if (summary.isAtRisk) bucket.atRisk++;
         if (ch.bnisEncoded) bucket.encoded++;
@@ -189,7 +208,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Encoded CDC / SNP Centers
             </h2>
             <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
-              Select a center to manage Original, Additional, Replacement, and Drop Out rosters
+              Select a center to manage Original, Additional, Replacement, Transferee, and Drop Out rosters
             </p>
           </div>
 
@@ -265,6 +284,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 original: 0,
                 additional: 0,
                 replacement: 0,
+                transferee: 0,
                 dropOut: 0,
                 atRisk: 0,
                 encoded: 0,
@@ -304,7 +324,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
 
                     {/* Clean Unboxed Metric Strip (Zero Nested Card Clutter) */}
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-x-5 gap-y-2.5 pt-3 border-t border-[#CBD5E4]/50 dark:border-[#2D394D]/70">
+                    <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-7 gap-x-5 gap-y-2.5 pt-3 border-t border-[#CBD5E4]/50 dark:border-[#2D394D]/70">
                       <div>
                         <p className="text-[11px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">Original</p>
                         <p className="mt-0.5 text-sm font-bold font-mono-num text-[#141923] dark:text-[#EDF2FA]">{cStats.original}</p>
@@ -316,6 +336,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <div>
                         <p className="text-[11px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">Replacement</p>
                         <p className="mt-0.5 text-sm font-bold font-mono-num text-[#E05D3C] dark:text-[#FFA58C]">{cStats.replacement}</p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">Transferee</p>
+                        <p className="mt-0.5 text-sm font-bold font-mono-num text-[#0D7A7A] dark:text-[#8BE6E4]">{cStats.transferee}</p>
                       </div>
                       <div>
                         <p className="text-[11px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">Drop Out</p>

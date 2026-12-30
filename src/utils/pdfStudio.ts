@@ -11,6 +11,7 @@ import {
   beneficiaryTypeLabel,
   calculateAgeInDays,
   formatChildIntakeName,
+  formatDateInWords,
   formatDswdDate,
   formatParentIntakeName,
   referralStatusLabel,
@@ -22,6 +23,7 @@ export type PdfDocumentType =
   | 'ORIGINAL_MASTERLIST'
   | 'ADDITIONAL_LIST'
   | 'REPLACEMENT_LIST'
+  | 'TRANSFEREE_LIST'
   | 'DROPOUT_LIST'
   | 'WHO_SUMMARY'
   | 'AT_RISK_REFERRAL'
@@ -325,6 +327,7 @@ function buildIntakeListPdf(
     ORIGINAL: 'ORIGINAL BENEFICIARIES — SFP CY 2026 INTAKE MASTERLIST',
     ADDITIONAL: 'ADDITIONAL BENEFICIARIES — SFP CY 2026 INTAKE SHEET',
     REPLACEMENT: 'REPLACEMENT BENEFICIARIES — SFP CY 2026 INTAKE SHEET',
+    TRANSFEREE: 'TRANSFEREE BENEFICIARIES — SFP CY 2026 INTAKE SHEET',
     DROP_OUT: 'DROP OUT BENEFICIARIES — SFP CY 2026 RECORD SHEET',
   };
 
@@ -360,7 +363,7 @@ function buildIntakeListPdf(
       String(startNum + idx),
       formatChildIntakeName(c),
       c.sex,
-      formatDswdDate(c.dob),
+      formatDateInWords(c.dob),
       String(calculateAgeInDays(c.dob, c.baseline.date) ?? '—'),
       c.childPsn || '—',
       c.disabilityType || 'None',
@@ -400,7 +403,7 @@ function buildIntakeListPdf(
         0: { halign: 'center', cellWidth: 8 },
         1: { halign: 'left', cellWidth: 'auto' },
         2: { halign: 'center', cellWidth: 9 },
-        3: { halign: 'center', cellWidth: 24 },
+        3: { halign: 'center', cellWidth: 26 },
         4: { halign: 'center', cellWidth: 14 },
         5: { halign: 'center', cellWidth: 26 },
         6: { halign: 'left', cellWidth: 18 },
@@ -609,7 +612,7 @@ function buildWhoSummaryPdf(
     `Total Encoded: ${children.length} · Generated ${formatDswdDate(new Date().toISOString().slice(0, 10))}`
   );
 
-  const types: BeneficiaryType[] = ['ORIGINAL', 'ADDITIONAL', 'REPLACEMENT', 'DROP_OUT'];
+  const types: BeneficiaryType[] = ['ORIGINAL', 'ADDITIONAL', 'REPLACEMENT', 'TRANSFEREE', 'DROP_OUT'];
   const listSummaryRows = types.map((t) => {
     const group = children.filter((c) => c.beneficiaryType === t);
     const male = group.filter((c) => c.sex === 'M').length;
@@ -762,7 +765,7 @@ function buildAtRiskReferralPdf(
       String(idx + 1),
       formatChildIntakeName(child),
       child.sex,
-      formatDswdDate(child.dob),
+      formatDateInWords(child.dob),
       formatParentIntakeName(child) || '—',
       `${stageName} (${formatDswdDate(stageEntry.date) || '—'})`,
       `${stageEntry.weightKg ?? '—'} kg / ${stageEntry.heightCm ?? '—'} cm`,
@@ -978,7 +981,7 @@ async function buildQrIdCardsPdf(doc: jsPDF, center: Center, children: ChildReco
     doc.setFontSize(6.6);
     doc.setTextColor(75, 86, 105);
     doc.text(`Sex: ${child.sex === 'M' ? 'Male' : 'Female'}  |  ${beneficiaryTypeLabel(child.beneficiaryType)}`, infoX, bodyTop + 19.6);
-    doc.text(`DOB: ${formatDswdDate(child.dob) || '—'}`, infoX, bodyTop + 24.1);
+    doc.text(`DOB: ${formatDateInWords(child.dob) || '—'}`, infoX, bodyTop + 24.1);
     const parentLine = doc.splitTextToSize(`Parent: ${formatParentIntakeName(child) || '—'}`, infoMaxW)[0] || 'Parent: —';
     doc.text(parentLine, infoX, bodyTop + 28.6);
 
@@ -1108,7 +1111,7 @@ function buildChildGrowthCardsPdf(
     doc.setFontSize(7.2);
     doc.setTextColor(55, 65, 81);
     doc.text(
-      `Sex: ${child.sex === 'M' ? 'Male' : 'Female'}   ·   DOB: ${formatDswdDate(child.dob) || '—'}   ·   List: ${beneficiaryTypeLabel(child.beneficiaryType)}`,
+      `Sex: ${child.sex === 'M' ? 'Male' : 'Female'}   ·   DOB: ${formatDateInWords(child.dob) || '—'}   ·   List: ${beneficiaryTypeLabel(child.beneficiaryType)}`,
       x + 6.5,
       profY + 12.2
     );
@@ -1334,6 +1337,10 @@ export async function generateOfficialPdf(
       buildIntakeListPdf(doc, center, children, 'REPLACEMENT', logos);
       filename = `BNIS_${safeFacility}_Replacement_Beneficiaries.pdf`;
       break;
+    case 'TRANSFEREE_LIST':
+      buildIntakeListPdf(doc, center, children, 'TRANSFEREE', logos);
+      filename = `BNIS_${safeFacility}_Transferee_Beneficiaries.pdf`;
+      break;
     case 'DROPOUT_LIST':
       buildIntakeListPdf(doc, center, children, 'DROP_OUT', logos);
       filename = `BNIS_${safeFacility}_DropOut_Beneficiaries.pdf`;
@@ -1547,6 +1554,7 @@ export async function generateLguConsolidatedPdf(
     const orig = cKids.filter((ch) => ch.beneficiaryType === 'ORIGINAL').length;
     const add = cKids.filter((ch) => ch.beneficiaryType === 'ADDITIONAL').length;
     const rep = cKids.filter((ch) => ch.beneficiaryType === 'REPLACEMENT').length;
+    const trans = cKids.filter((ch) => ch.beneficiaryType === 'TRANSFEREE').length;
     const drop = cKids.filter((ch) => ch.beneficiaryType === 'DROP_OUT').length;
     const m = active.filter((ch) => ch.sex === 'M').length;
     const f = active.filter((ch) => ch.sex === 'F').length;
@@ -1562,6 +1570,7 @@ export async function generateLguConsolidatedPdf(
       String(orig),
       String(add),
       String(rep),
+      String(trans),
       String(drop),
       `${m} / ${f}`,
       String(active.length),
@@ -1575,6 +1584,7 @@ export async function generateLguConsolidatedPdf(
   const totOrig = children.filter((c) => c.beneficiaryType === 'ORIGINAL').length;
   const totAdd = children.filter((c) => c.beneficiaryType === 'ADDITIONAL').length;
   const totRep = children.filter((c) => c.beneficiaryType === 'REPLACEMENT').length;
+  const totTrans = children.filter((c) => c.beneficiaryType === 'TRANSFEREE').length;
   const totDrop = children.filter((c) => c.beneficiaryType === 'DROP_OUT').length;
   const totM = activeChildren.filter((c) => c.sex === 'M').length;
   const totF = activeChildren.filter((c) => c.sex === 'F').length;
@@ -1588,6 +1598,7 @@ export async function generateLguConsolidatedPdf(
     String(totOrig),
     String(totAdd),
     String(totRep),
+    String(totTrans),
     String(totDrop),
     `${totM} / ${totF}`,
     String(activeChildren.length),
@@ -1601,8 +1612,8 @@ export async function generateLguConsolidatedPdf(
     margin: { left: 11, right: 11, bottom: 33 },
     theme: 'grid',
     styles: {
-      fontSize: 7.0,
-      cellPadding: { top: 2.0, right: 1.9, bottom: 2.0, left: 1.9 },
+      fontSize: 6.9,
+      cellPadding: { top: 2.0, right: 1.8, bottom: 2.0, left: 1.8 },
       textColor: [20, 25, 35],
       valign: 'middle',
     },
@@ -1610,15 +1621,16 @@ export async function generateLguConsolidatedPdf(
     headStyles: { fillColor: [10, 36, 84], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
     columnStyles: {
       0: { halign: 'center', cellWidth: 9 },
-      4: { halign: 'center', cellWidth: 14 },
-      5: { halign: 'center', cellWidth: 14 },
-      6: { halign: 'center', cellWidth: 14 },
+      4: { halign: 'center', cellWidth: 13 },
+      5: { halign: 'center', cellWidth: 13 },
+      6: { halign: 'center', cellWidth: 13 },
       7: { halign: 'center', cellWidth: 14 },
-      8: { halign: 'center', cellWidth: 18 },
-      9: { halign: 'center', fontStyle: 'bold', cellWidth: 16 },
-      10: { halign: 'center', cellWidth: 16 },
-      11: { halign: 'center', cellWidth: 20 },
-      12: { halign: 'center', cellWidth: 20 },
+      8: { halign: 'center', cellWidth: 13 },
+      9: { halign: 'center', cellWidth: 17 },
+      10: { halign: 'center', fontStyle: 'bold', cellWidth: 15 },
+      11: { halign: 'center', cellWidth: 15 },
+      12: { halign: 'center', cellWidth: 19 },
+      13: { halign: 'center', cellWidth: 19 },
     },
     head: [[
       '#',
@@ -1628,6 +1640,7 @@ export async function generateLguConsolidatedPdf(
       'Orig',
       'Add',
       'Repl',
+      'Transf',
       'Drop',
       'M / F',
       'Active',

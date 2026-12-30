@@ -4,6 +4,7 @@ import { BeneficiaryType, Center, ChildRecord } from '../types/bnis';
 import {
   beneficiaryTypeLabel,
   formatChildIntakeName,
+  formatDateInWords,
   generateChildCode,
   generateId,
   nextCycleYearLabel,
@@ -33,6 +34,7 @@ export const RollForwardModal: React.FC<RollForwardModalProps> = ({
     ORIGINAL: true,
     ADDITIONAL: true,
     REPLACEMENT: true,
+    TRANSFEREE: true,
     DROP_OUT: false,
   });
   const [excludedIds, setExcludedIds] = useState<Set<string>>(new Set());
@@ -185,8 +187,8 @@ export const RollForwardModal: React.FC<RollForwardModalProps> = ({
             <p className="text-xs font-semibold text-[#4B5669] dark:text-[#A3B0C5] mb-2">
               Include Continuing Beneficiaries From:
             </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {(['ORIGINAL', 'ADDITIONAL', 'REPLACEMENT', 'DROP_OUT'] as BeneficiaryType[]).map((type) => {
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {(['ORIGINAL', 'ADDITIONAL', 'REPLACEMENT', 'TRANSFEREE', 'DROP_OUT'] as BeneficiaryType[]).map((type) => {
                 const count = centerChildren.filter((c) => c.beneficiaryType === type).length;
                 return (
                   <label
@@ -247,8 +249,8 @@ export const RollForwardModal: React.FC<RollForwardModalProps> = ({
                         />
                         {formatChildIntakeName(c)}
                       </span>
-                      <span className="font-mono-num text-[#4B5669] dark:text-[#A3B0C5]">
-                        {c.dob} · {beneficiaryTypeLabel(c.beneficiaryType)}
+                      <span className="text-[#4B5669] dark:text-[#A3B0C5]">
+                        {formatDateInWords(c.dob) || 'No DOB'} · {beneficiaryTypeLabel(c.beneficiaryType)}
                       </span>
                     </label>
                   );

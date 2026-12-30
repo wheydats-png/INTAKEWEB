@@ -43,6 +43,7 @@ import { NutritionRecoveryView } from './components/NutritionRecoveryView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PinLockScreen } from './components/PinLockScreen';
 import { QrScannerModal } from './components/QrScannerModal';
+import { ReEnrollChildrenModal } from './components/ReEnrollChildrenModal';
 import { RollForwardModal } from './components/RollForwardModal';
 import { VaultUnlockScreen } from './components/VaultUnlockScreen';
 import { buildSampleRegion12Center } from './data/sampleCenter';
@@ -128,6 +129,7 @@ export default function App() {
     initialStep: 1,
   });
   const [rollForwardCenter, setRollForwardCenter] = useState<Center | null>(null);
+  const [reEnrollOpen, setReEnrollOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
@@ -457,6 +459,15 @@ export default function App() {
     );
   };
 
+  const handleReEnrollConfirm = async (clonedChildren: ChildRecord[]) => {
+    if (!activeCenter || clonedChildren.length === 0) return;
+    await handleSaveChildrenBulk(clonedChildren);
+    setReEnrollOpen(false);
+    notify(
+      `Re-enrolled ${clonedChildren.length} continuing child record(s) into ${activeCenter.facilityName} (${activeCenter.cycleYear}).`
+    );
+  };
+
   const handleLoadSampleCenter = async () => {
     const { center, children } = buildSampleRegion12Center();
     await storageAdapter.saveCenter(center);
@@ -474,6 +485,7 @@ export default function App() {
       ORIGINAL: 'ORIGINAL_MASTERLIST',
       ADDITIONAL: 'ADDITIONAL_LIST',
       REPLACEMENT: 'REPLACEMENT_LIST',
+      TRANSFEREE: 'TRANSFEREE_LIST',
       DROP_OUT: 'DROPOUT_LIST',
     };
     const res = await generateOfficialPdf(
@@ -1114,6 +1126,7 @@ export default function App() {
               onOpenBnisTracker={() => setView('BNIS_TRACKER')}
               onOpenAudit={() => setAuditOpen(true)}
               onOpenQrScanner={() => setQrOpen(true)}
+              onOpenReEnroll={() => setReEnrollOpen(true)}
               onQuickPrintList={(t) => void handleQuickPrintList(t)}
               onOpenDocumentStudio={() => setView('DOCUMENT_STUDIO')}
             />
@@ -1256,6 +1269,17 @@ export default function App() {
           allChildren={childrenRecords}
           onClose={() => setRollForwardCenter(null)}
           onConfirmRollForward={handleRollForwardConfirm}
+        />
+      )}
+
+      {reEnrollOpen && activeCenter && (
+        <ReEnrollChildrenModal
+          targetCenter={activeCenter}
+          targetCenterChildren={activeCenterChildren}
+          allCenters={centers}
+          allChildren={childrenRecords}
+          onClose={() => setReEnrollOpen(false)}
+          onConfirmReEnroll={handleReEnrollConfirm}
         />
       )}
 

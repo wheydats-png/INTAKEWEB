@@ -607,12 +607,13 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
                 </div>
 
                 <div>
-                  <label className={labelCls}>Date of Birth (MMMM/DD/YYYY) *</label>
+                  <label className={labelCls}>Date of Birth (In Words) *</label>
                   <DswdDateInput
                     value={dob}
                     onChange={setDob}
-                    placeholder="MMMM/DD/YYYY"
-                    ariaLabel="Child Date of Birth"
+                    displayFormat="words"
+                    placeholder="January 15, 2022"
+                    ariaLabel="Child Date of Birth in words"
                   />
                 </div>
 
@@ -630,13 +631,14 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className={labelCls}>Beneficiary Type (Dedicated Roster List) *</label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  <label className={labelCls}>Beneficiary Status (Dedicated Roster List) *</label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5">
                     {(
                       [
                         { id: 'ORIGINAL', label: 'Original' },
                         { id: 'ADDITIONAL', label: 'Additional' },
                         { id: 'REPLACEMENT', label: 'Replacement' },
+                        { id: 'TRANSFEREE', label: 'Transferee' },
                         { id: 'DROP_OUT', label: 'Drop Out' },
                       ] as { id: BeneficiaryType; label: string }[]
                     ).map((bt) => (
@@ -644,7 +646,7 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
                         key={bt.id}
                         type="button"
                         onClick={() => setBeneficiaryType(bt.id)}
-                        className={`px-2.5 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                        className={`px-2 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
                           beneficiaryType === bt.id
                             ? bt.id === 'DROP_OUT'
                               ? 'border-[#D32F2F] bg-[#FFE0DF] text-[#B71C1C] dark:bg-[#441618] dark:text-[#FF9494]'
@@ -652,6 +654,8 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
                               ? 'border-[#6B9E2E] bg-[#E1F3C6] text-[#1F3806] dark:bg-[#243812] dark:text-[#E1F3C6]'
                               : bt.id === 'REPLACEMENT'
                               ? 'border-[#E05D3C] bg-[#FFE0D6] text-[#4A1506] dark:bg-[#4E2216] dark:text-[#FFE0D6]'
+                              : bt.id === 'TRANSFEREE'
+                              ? 'border-[#0D7A7A] bg-[#D7F3F2] text-[#084C4C] dark:bg-[#123A3B] dark:text-[#8BE6E4]'
                               : 'border-[#2962B2] bg-[#DCE9FF] text-[#0A2454] dark:bg-[#1A335C] dark:text-[#DCE9FF]'
                             : 'border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#9AA7BC]'
                         }`}

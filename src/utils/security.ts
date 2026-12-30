@@ -237,7 +237,7 @@ function sanitizeChild(raw: unknown): ChildRecord | null {
   const centerId = asCleanStr(r.centerId, 80).trim();
   if (!id || !centerId) return null;
 
-  const validTypes: BeneficiaryType[] = ['ORIGINAL', 'ADDITIONAL', 'REPLACEMENT', 'DROP_OUT'];
+  const validTypes: BeneficiaryType[] = ['ORIGINAL', 'ADDITIONAL', 'REPLACEMENT', 'TRANSFEREE', 'DROP_OUT'];
   const beneficiaryType: BeneficiaryType = validTypes.includes(r.beneficiaryType as BeneficiaryType)
     ? (r.beneficiaryType as BeneficiaryType)
     : 'ORIGINAL';

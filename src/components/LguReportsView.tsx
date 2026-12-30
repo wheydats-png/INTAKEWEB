@@ -94,6 +94,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
     const orig = filteredChildren.filter((c) => c.beneficiaryType === 'ORIGINAL').length;
     const add = filteredChildren.filter((c) => c.beneficiaryType === 'ADDITIONAL').length;
     const rep = filteredChildren.filter((c) => c.beneficiaryType === 'REPLACEMENT').length;
+    const trans = filteredChildren.filter((c) => c.beneficiaryType === 'TRANSFEREE').length;
     const drop = filteredChildren.filter((c) => c.beneficiaryType === 'DROP_OUT').length;
     const male = active.filter((c) => c.sex === 'M').length;
     const female = active.filter((c) => c.sex === 'F').length;
@@ -129,6 +130,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
       orig,
       add,
       rep,
+      trans,
       drop,
       male,
       female,
@@ -453,7 +455,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                 Center-by-Center Consolidation ({filteredCenters.length})
               </h2>
               <span className="text-xs text-[#4B5669] dark:text-[#A3B0C5] font-mono-num">
-                Orig: {stats.orig} · Add: {stats.add} · Repl: {stats.rep} · Drop: {stats.drop}
+                Orig: {stats.orig} · Add: {stats.add} · Repl: {stats.rep} · Transf: {stats.trans} · Drop: {stats.drop}
               </span>
             </div>
 
@@ -466,6 +468,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                     <th className="py-2.5 px-3 text-center">Orig</th>
                     <th className="py-2.5 px-3 text-center">Add</th>
                     <th className="py-2.5 px-3 text-center">Repl</th>
+                    <th className="py-2.5 px-3 text-center">Transf</th>
                     <th className="py-2.5 px-3 text-center">Drop</th>
                     <th className="py-2.5 px-3 text-center">Active (M/F)</th>
                     <th className="py-2.5 px-3 text-center">At-Risk</th>
@@ -481,6 +484,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                     const orig = cKids.filter((ch) => ch.beneficiaryType === 'ORIGINAL').length;
                     const add = cKids.filter((ch) => ch.beneficiaryType === 'ADDITIONAL').length;
                     const rep = cKids.filter((ch) => ch.beneficiaryType === 'REPLACEMENT').length;
+                    const trans = cKids.filter((ch) => ch.beneficiaryType === 'TRANSFEREE').length;
                     const drop = cKids.filter((ch) => ch.beneficiaryType === 'DROP_OUT').length;
                     const m = active.filter((ch) => ch.sex === 'M').length;
                     const f = active.filter((ch) => ch.sex === 'F').length;
@@ -520,6 +524,9 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                         </td>
                         <td className="py-3 px-3 text-center font-mono-num text-[#141923] dark:text-[#F4F7FC]">
                           {rep}
+                        </td>
+                        <td className="py-3 px-3 text-center font-mono-num text-[#0D7A7A] dark:text-[#8BE6E4]">
+                          {trans}
                         </td>
                         <td className="py-3 px-3 text-center font-mono-num text-[#4B5669] dark:text-[#A3B0C5]">
                           {drop}

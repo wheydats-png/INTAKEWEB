@@ -213,14 +213,14 @@ app.whenReady().then(() => {
             status: 'up-to-date',
             currentVersion,
             latestVersion: currentVersion,
-            message: `Connected to GitHub updates (v${currentVersion}), but no published Release tag was found yet. Publish a Release on GitHub with the Setup .exe attached and check again.`,
+            message: `BNIS Intake v${currentVersion} is up to date. No newer release is published yet.`,
             checkedAt,
           };
         }
         return {
           status: 'error',
           currentVersion,
-          message: `Update server responded with HTTP ${response.status}. Verify that the GitHub repository is Public.`,
+          message: `Official update server responded with HTTP ${response.status}. Please try again later.`,
           checkedAt,
         };
       }

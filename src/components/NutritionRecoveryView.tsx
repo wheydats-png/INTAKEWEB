@@ -12,6 +12,7 @@ import {
 import { AppSettings, Center, ChildRecord, ReferralStatus } from '../types/bnis';
 import {
   formatChildIntakeName,
+  formatDateInWords,
   formatDswdDate,
   referralStatusLabel,
   sortBeneficiariesOfficial,
@@ -485,8 +486,8 @@ export const NutritionRecoveryView: React.FC<NutritionRecoveryViewProps> = ({
                         <div className="font-semibold text-[#141923] dark:text-[#F4F7FC]">
                           {formatChildIntakeName(child)}
                         </div>
-                        <div className="text-xs font-mono-num text-[#4B5669] dark:text-[#A3B0C5]">
-                          {child.childCode} · {child.sex} · DOB {formatDswdDate(child.dob)}
+                        <div className="text-xs text-[#4B5669] dark:text-[#A3B0C5]">
+                          <span className="font-mono-num">{child.childCode}</span> · {child.sex} · DOB {formatDateInWords(child.dob)}
                         </div>
                       </td>
 

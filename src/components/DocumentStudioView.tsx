@@ -64,9 +64,10 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
     const orig = centerChildren.filter((c) => c.beneficiaryType === 'ORIGINAL').length;
     const add = centerChildren.filter((c) => c.beneficiaryType === 'ADDITIONAL').length;
     const repl = centerChildren.filter((c) => c.beneficiaryType === 'REPLACEMENT').length;
+    const trans = centerChildren.filter((c) => c.beneficiaryType === 'TRANSFEREE').length;
     const drop = centerChildren.filter((c) => c.beneficiaryType === 'DROP_OUT').length;
     const atRisk = centerChildren.filter((c) => evaluateChildWho(c).isAtRisk).length;
-    return { orig, add, repl, drop, atRisk, total: centerChildren.length };
+    return { orig, add, repl, trans, drop, atRisk, total: centerChildren.length };
   }, [centerChildren]);
 
   const [busyDoc, setBusyDoc] = useState<PdfDocumentType | null>(null);
@@ -119,7 +120,7 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
     setExportingExcel(true);
     try {
       const filename = await exportCenterExcelWorkbook(activeCenter, centerChildren);
-      onNotify(`Exported 5-tab workbook: ${filename}`);
+      onNotify(`Exported 6-tab workbook: ${filename}`);
     } finally {
       setExportingExcel(false);
     }
@@ -165,8 +166,16 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
       icon: <FileText className="w-5 h-5" />,
     },
     {
+      id: 'TRANSFEREE_LIST',
+      title: '4. Separate Transferee Beneficiaries List PDF',
+      subtitle: 'Clearly titled TRANSFEREE BENEFICIARIES for children transferred from another CDC/SNP facility.',
+      metric: `${counts.trans} children`,
+      accent: 'text-[#0D7A7A] dark:text-[#8BE6E4]',
+      icon: <FileText className="w-5 h-5" />,
+    },
+    {
       id: 'DROPOUT_LIST',
-      title: '4. Separate Drop Out Beneficiaries List PDF',
+      title: '5. Separate Drop Out Beneficiaries List PDF',
       subtitle: 'Clearly titled DROP OUT BENEFICIARIES audit record sheet separated cleanly from active feeding rosters.',
       metric: `${counts.drop} children`,
       accent: 'text-[#D32F2F] dark:text-[#FF9494]',
@@ -174,15 +183,15 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
     },
     {
       id: 'WHO_SUMMARY',
-      title: '5. WHO Nutritional Status Summary Report PDF',
-      subtitle: 'Aggregate tally broken down by Original, Additional, Replacement, Drop Out, Male/Female, and WFA/HFA/WFH status.',
+      title: '6. WHO Nutritional Status Summary Report PDF',
+      subtitle: 'Aggregate tally broken down by Original, Additional, Replacement, Transferee, Drop Out, Male/Female, and WFA/HFA/WFH status.',
       metric: `${counts.total} total assessed`,
       accent: 'text-[#2962B2] dark:text-[#8FB8FF]',
       icon: <Table className="w-5 h-5" />,
     },
     {
       id: 'AT_RISK_REFERRAL',
-      title: '6. At-Risk Child Referral Slip PDF',
+      title: '7. At-Risk Child Referral Slip PDF',
       subtitle: 'Lists every moderately or severely undernourished child (Underweight, Stunted, Wasted) for RHU/BHS health referral.',
       metric: `${counts.atRisk} flagged children`,
       accent: 'text-[#D32F2F] dark:text-[#FF9494]',
@@ -190,7 +199,7 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
     },
     {
       id: 'QR_ID_CARDS',
-      title: '7. Printable Student QR / Barcode ID Cards PDF',
+      title: '8. Printable Student QR / Barcode ID Cards PDF',
       subtitle: '9-up landscape ID cards featuring unique CDC26-XXXXXX QR codes for rapid webcam or USB barcode weighing lookup.',
       metric: `${counts.total} ID cards`,
       accent: 'text-[#6B9E2E] dark:text-[#A8D96B]',
@@ -198,7 +207,7 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
     },
     {
       id: 'CHILD_GROWTH_CARDS',
-      title: '8. Individual Child Growth & Referral Cards PDF',
+      title: '9. Individual Child Growth & Referral Cards PDF',
       subtitle: '2-up landscape printable cards per child showing Baseline → 90d → 180d WHO table, growth progress bars, RHU referral notes, and custom signatories.',
       metric: `${counts.total} growth cards · ${Math.max(1, Math.ceil(counts.total / 2))} sheet(s)`,
       accent: 'text-[#2962B2] dark:text-[#8FB8FF]',
@@ -214,7 +223,7 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
           No Center Selected for Document Studio
         </h2>
         <p className="mt-1 text-xs text-[#4B5669] dark:text-[#9AA7BC]">
-          Create or load a CDC / SNP Center first to generate official printable PDFs and 5-tab Excel workbooks.
+          Create or load a CDC / SNP Center first to generate official printable PDFs and 6-tab Excel workbooks.
         </p>
       </div>
     );
@@ -368,11 +377,12 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
               Multi-Sheet Excel Workbook (.xlsx) &amp; CSV Export
             </h3>
             <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] mt-1 leading-relaxed">
-              5 structured tabs: <strong className="font-mono-num">Masterlist_CY2026</strong>,{' '}
+              6 structured tabs: <strong className="font-mono-num">Masterlist_CY2026</strong>,{' '}
               <strong className="font-mono-num">WHO_Nutritional_Status</strong>,{' '}
               <strong className="font-mono-num">Additional_List</strong>,{' '}
-              <strong className="font-mono-num">Replacement_List</strong>, and{' '}
-              <strong className="font-mono-num">DropOut_List</strong> — comma-formatted names, formula-injection protected cells, and Baseline → 90d → 180d columns after PES.
+              <strong className="font-mono-num">Replacement_List</strong>,{' '}
+              <strong className="font-mono-num">Transferee_List</strong>, and{' '}
+              <strong className="font-mono-num">DropOut_List</strong> — comma-formatted names, Date of Birth in words, formula-injection protected cells, and Baseline → 90d → 180d columns after PES.
             </p>
           </div>
         </div>
@@ -384,7 +394,7 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#6B9E2E] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#5A8726] disabled:opacity-60 whitespace-nowrap cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            {exportingExcel ? 'Exporting...' : 'Save 5-Tab Excel (.xlsx)'}
+            {exportingExcel ? 'Exporting...' : 'Save 6-Tab Excel (.xlsx)'}
           </button>
           <button
             type="button"

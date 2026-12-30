@@ -313,6 +313,7 @@ export const FastBatchEncodingView: React.FC<FastBatchEncodingViewProps> = ({
             <option value="ORIGINAL">New rows: Original</option>
             <option value="ADDITIONAL">New rows: Additional</option>
             <option value="REPLACEMENT">New rows: Replacement</option>
+            <option value="TRANSFEREE">New rows: Transferee</option>
           </select>
 
           <button
@@ -393,7 +394,7 @@ export const FastBatchEncodingView: React.FC<FastBatchEncodingViewProps> = ({
                 <th className="py-2.5 px-2">Middle Name (or N/A) *</th>
                 <th className="py-2.5 px-2">Last Name *</th>
                 <th className="py-2.5 px-2 w-16">Sex</th>
-                <th className="py-2.5 px-2 w-48">Date of Birth (MMMM/DD/YYYY) *</th>
+                <th className="py-2.5 px-2 w-48">Date of Birth (In Words) *</th>
                 <th className="py-2.5 px-2 w-36">Child PSN</th>
                 <th className="py-2.5 px-2">Parent First</th>
                 <th className="py-2.5 px-2">Parent Last</th>
@@ -431,6 +432,7 @@ export const FastBatchEncodingView: React.FC<FastBatchEncodingViewProps> = ({
                         <option value="ORIGINAL">Original</option>
                         <option value="ADDITIONAL">Additional</option>
                         <option value="REPLACEMENT">Replacement</option>
+                        <option value="TRANSFEREE">Transferee</option>
                       </select>
                     </td>
 
@@ -500,12 +502,13 @@ export const FastBatchEncodingView: React.FC<FastBatchEncodingViewProps> = ({
                     <td className="py-1.5 px-1.5">
                       <DswdDateInput
                         compact
+                        displayFormat="words"
                         inputRef={setCellRef(idx, 5)}
                         value={row.dob}
                         onChange={(iso) => updateRow(idx, 'dob', iso)}
                         onKeyDown={(e) => handleKeyDown(e, idx, 5)}
-                        placeholder="MMMM/DD/YYYY"
-                        ariaLabel={`Row ${idx + 1} Date of Birth`}
+                        placeholder="January 15, 2022"
+                        ariaLabel={`Row ${idx + 1} Date of Birth in words`}
                       />
                     </td>
 

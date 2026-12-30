@@ -69,7 +69,7 @@ export async function checkForSystemUpdates(updateFeedUrl: string): Promise<Syst
       return {
         status: 'error',
         currentVersion: APP_VERSION,
-        message: 'Could not reach the update server. Check your internet connection or Update Feed URL.',
+        message: 'Could not reach the official update server. Check your internet connection and try again.',
         checkedAt,
       };
     }
@@ -114,14 +114,14 @@ export async function checkForSystemUpdates(updateFeedUrl: string): Promise<Syst
             status: 'up-to-date',
             currentVersion: APP_VERSION,
             latestVersion: APP_VERSION,
-            message: `Connected to GitHub updates (v${APP_VERSION}), but no published release tag is live yet. Publish a Release on GitHub with your Setup .exe attached and check again.`,
+            message: `BNIS Intake v${APP_VERSION} is up to date. No newer release is published yet.`,
             checkedAt,
           };
         }
         return {
           status: 'error',
           currentVersion: APP_VERSION,
-          message: `Update server returned HTTP ${resp.status}. Verify your Release Feed URL and make sure the GitHub repository is Public.`,
+          message: `Official update server responded with HTTP ${resp.status}. Please try again later.`,
           checkedAt,
         };
       }
@@ -170,7 +170,7 @@ export async function checkForSystemUpdates(updateFeedUrl: string): Promise<Syst
       return {
         status: 'error',
         currentVersion: APP_VERSION,
-        message: 'Unable to reach the configured Release Feed URL. Check your network connection.',
+        message: 'Unable to reach the official update server. Check your internet connection.',
         checkedAt,
       };
     }
@@ -180,7 +180,7 @@ export async function checkForSystemUpdates(updateFeedUrl: string): Promise<Syst
     status: 'up-to-date',
     currentVersion: APP_VERSION,
     latestVersion: APP_VERSION,
-    message: `BNIS Intake v${APP_VERSION} is running the latest installed build. Add your DSWD XII / GitHub Releases URL in Settings to enable automatic Windows (.exe) update notifications.`,
+    message: `BNIS Intake v${APP_VERSION} is running the latest installed build.`,
     checkedAt,
   };
 }
