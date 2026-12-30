@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Database,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   HardDrive,
@@ -42,9 +43,10 @@ import {
   parseAndSanitizeBackupFile,
   sanitizeUploadedLogoImage,
 } from '../utils/security';
-import { APP_VERSION, applyPwaUpdateNow } from '../utils/updater';
+import { APP_VERSION, OFFICIAL_RELEASES_PAGE_URL, applyPwaUpdateNow } from '../utils/updater';
 import { BagongPilipinasLogo } from './BagongPilipinasLogo';
 import { BatangNutriCareLogo } from './BatangNutriCareLogo';
+import { InlineFeedbackBanner } from './StatusFeedback';
 
 interface BackupSecurityViewProps {
   centers: Center[];
@@ -130,6 +132,16 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
 
   const [logoError, setLogoError] = useState<string | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<{
+    receivedBytes: number;
+    totalBytes: number;
+    percent: number;
+    phase: 'downloading' | 'verifying' | 'launching' | 'error';
+  } | null>(null);
+  const [installFeedback, setInstallFeedback] = useState<{
+    variant: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   const [currentPin, setCurrentPin] = useState('');
   const [pin1, setPin1] = useState('');
@@ -143,6 +155,13 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
 
   useEffect(() => {
     void storageAdapter.getStorageInfo().then(setStorageInfo);
+  }, []);
+
+  useEffect(() => {
+    if (!window.bnisDesktop?.onUpdateDownloadProgress) return;
+    return window.bnisDesktop.onUpdateDownloadProgress((progress) => {
+      setDownloadProgress(progress);
+    });
   }, []);
 
   const handleEncryptedExportSubmit = async (e: React.FormEvent) => {
@@ -312,25 +331,61 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
   };
 
   const handleInstallDesktopUpdate = async () => {
-    if (!updateState?.downloadUrl) return;
+    const fallbackUrl =
+      updateState?.downloadUrl ||
+      (updateState?.latestVersion
+        ? `https://github.com/wheydats-png/INTAKEWEB/releases/download/v${updateState.latestVersion}/BNIS-Intake-DSWD12-CY2026-Setup-${updateState.latestVersion}.exe`
+        : OFFICIAL_RELEASES_PAGE_URL);
+    setInstallFeedback(null);
+
     if (window.bnisDesktop?.downloadAndInstallUpdate) {
       setInstallingUpdate(true);
+      setDownloadProgress({ receivedBytes: 0, totalBytes: 0, percent: 0, phase: 'downloading' });
       try {
-        const res = await window.bnisDesktop.downloadAndInstallUpdate(updateState.downloadUrl);
+        const res = await window.bnisDesktop.downloadAndInstallUpdate(fallbackUrl);
+        setInstallFeedback({
+          variant: res.ok ? 'success' : 'error',
+          message: res.message,
+        });
         onNotify(res.message);
+      } catch {
+        const msg = 'Update download failed unexpectedly. You can use "Open Release in Browser" below.';
+        setInstallFeedback({ variant: 'error', message: msg });
+        onNotify(msg);
       } finally {
         setInstallingUpdate(false);
       }
       return;
     }
+
     const a = document.createElement('a');
-    a.href = updateState.downloadUrl;
+    a.href = fallbackUrl;
     a.rel = 'noopener noreferrer';
     a.download = '';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    onNotify('Downloading latest Windows Setup (.exe)... Your encrypted data stays untouched during upgrade.');
+    const msg = 'Downloading latest Windows Setup (.exe)... Your encrypted data stays untouched during upgrade.';
+    setInstallFeedback({ variant: 'success', message: msg });
+    onNotify(msg);
+  };
+
+  const handleOpenOfficialReleaseFallback = async () => {
+    const releaseUrl = updateState?.latestVersion
+      ? `https://github.com/wheydats-png/INTAKEWEB/releases/tag/v${updateState.latestVersion}`
+      : OFFICIAL_RELEASES_PAGE_URL;
+    if (window.bnisDesktop?.openOfficialReleasePage) {
+      await window.bnisDesktop.openOfficialReleasePage(releaseUrl);
+      onNotify('Opened official release page in your browser.');
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = releaseUrl;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   };
 
   const handleSavePin = async (e: React.FormEvent) => {
@@ -620,7 +675,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               {updateState.status === 'pwa-ready' && (
                 <button
                   type="button"
@@ -631,23 +686,88 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
                   Apply Update Now
                 </button>
               )}
-              {updateState.status === 'update-available' && updateState.downloadUrl && (
-                <button
-                  type="button"
-                  disabled={installingUpdate}
-                  onClick={() => void handleInstallDesktopUpdate()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#6B9E2E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#5A8726] disabled:opacity-60 whitespace-nowrap cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  {installingUpdate
-                    ? 'Downloading Installer...'
-                    : isElectron
-                    ? 'Download & Upgrade In-Place'
-                    : 'Download Latest Setup (.exe)'}
-                </button>
+              {updateState.status === 'update-available' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={installingUpdate}
+                    onClick={() => void handleInstallDesktopUpdate()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#6B9E2E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#5A8726] disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {installingUpdate
+                      ? downloadProgress?.phase === 'verifying'
+                        ? 'Verifying Installer...'
+                        : downloadProgress?.phase === 'launching'
+                        ? 'Launching Upgrade...'
+                        : downloadProgress && downloadProgress.percent > 0
+                        ? `Downloading (${downloadProgress.percent}%)...`
+                        : 'Downloading Installer...'
+                      : isElectron
+                      ? 'Download & Upgrade In-Place'
+                      : 'Download Latest Setup (.exe)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenOfficialReleaseFallback()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] whitespace-nowrap cursor-pointer"
+                    title="Open the official installer download in your default browser if in-app download is blocked by a firewall"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Browser Fallback
+                  </button>
+                </>
               )}
             </div>
           </div>
+        )}
+
+        {/* Live Installer Download Progress Bar (Desktop In-Place Upgrade) */}
+        {installingUpdate && downloadProgress && (
+          <div className="rounded-xl border border-[#2962B2]/35 bg-[#F2F7FF] dark:bg-[#152238] p-4 space-y-2">
+            <div className="flex items-center justify-between text-xs font-semibold text-[#0A2454] dark:text-[#DCE9FF]">
+              <span>
+                {downloadProgress.phase === 'verifying'
+                  ? 'Verifying Windows Setup (.exe) integrity...'
+                  : downloadProgress.phase === 'launching'
+                  ? 'Launching Windows Installer — BNIS Intake will close automatically...'
+                  : `Downloading v${updateState?.latestVersion || 'latest'} Windows Installer...`}
+              </span>
+              <span className="font-mono-num">
+                {downloadProgress.totalBytes > 0
+                  ? `${(downloadProgress.receivedBytes / (1024 * 1024)).toFixed(1)} MB / ${(
+                      downloadProgress.totalBytes /
+                      (1024 * 1024)
+                    ).toFixed(1)} MB (${downloadProgress.percent}%)`
+                  : downloadProgress.receivedBytes > 0
+                  ? `${(downloadProgress.receivedBytes / (1024 * 1024)).toFixed(1)} MB downloaded`
+                  : 'Connecting...'}
+              </span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-[#CBD5E4] dark:bg-[#263652] overflow-hidden">
+              <div
+                className="h-full bg-[#6B9E2E] transition-all duration-150"
+                style={{
+                  width: `${
+                    downloadProgress.percent > 0
+                      ? downloadProgress.percent
+                      : downloadProgress.phase === 'downloading'
+                      ? 12
+                      : 100
+                  }%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {installFeedback && (
+          <InlineFeedbackBanner
+            variant={installFeedback.variant}
+            title={installFeedback.variant === 'success' ? 'Update Ready' : 'Update Download Notice'}
+            message={installFeedback.message}
+            onDismiss={() => setInstallFeedback(null)}
+          />
         )}
 
         <div className="pt-3 border-t border-[#CBD5E4]/70 dark:border-[#2D394D] text-[11px] text-[#4B5669] dark:text-[#9AA7BC]">

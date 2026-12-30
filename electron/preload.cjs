@@ -25,4 +25,12 @@ contextBridge.exposeInMainWorld('bnisDesktop', {
   saveVaultMeta: (meta) => ipcRenderer.invoke('bnis:saveVaultMeta', meta),
   checkForUpdates: (feedUrl) => ipcRenderer.invoke('bnis:checkForUpdates', feedUrl),
   downloadAndInstallUpdate: (downloadUrl) => ipcRenderer.invoke('bnis:downloadAndInstallUpdate', downloadUrl),
+  onUpdateDownloadProgress: (callback) => {
+    const handler = (_event, payload) => {
+      if (typeof callback === 'function') callback(payload);
+    };
+    ipcRenderer.on('bnis:updateDownloadProgress', handler);
+    return () => ipcRenderer.removeListener('bnis:updateDownloadProgress', handler);
+  },
+  openOfficialReleasePage: (url) => ipcRenderer.invoke('bnis:openOfficialReleasePage', url),
 });

@@ -289,10 +289,22 @@ export interface BnisDesktopBridge {
   getVaultMeta?: () => Promise<unknown | null>;
   saveVaultMeta?: (meta: unknown) => Promise<void>;
   checkForUpdates?: (feedUrl: string) => Promise<SystemUpdateCheckResult>;
-  downloadAndInstallUpdate?: (downloadUrl: string) => Promise<{ ok: boolean; message: string }>;
+  downloadAndInstallUpdate?: (
+    downloadUrl: string
+  ) => Promise<{ ok: boolean; message: string; filePath?: string }>;
+  onUpdateDownloadProgress?: (
+    callback: (progress: {
+      receivedBytes: number;
+      totalBytes: number;
+      percent: number;
+      phase: 'downloading' | 'verifying' | 'launching' | 'error';
+    }) => void
+  ) => () => void;
+  openOfficialReleasePage?: (url?: string) => Promise<boolean>;
 }
 
 declare global {
+  const __APP_VERSION__: string | undefined;
   interface Window {
     bnisDesktop?: BnisDesktopBridge;
   }
