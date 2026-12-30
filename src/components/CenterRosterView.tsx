@@ -6,12 +6,10 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Edit3,
-  FileSpreadsheet,
   Keyboard,
   MoreHorizontal,
   Plus,
   Printer,
-  QrCode,
   Scale,
   Search,
   Trash2,
@@ -22,12 +20,16 @@ import {
 } from 'lucide-react';
 import { BeneficiaryType, Center, ChildRecord } from '../types/bnis';
 import {
+  auditAllDuplicates,
+  auditAllPossibleSiblings,
   auditCenterCompleteness,
   beneficiaryTypeLabel,
   calculateAgeInDays,
+  duplicateReasonLabel,
   formatChildIntakeName,
   formatDateInWords,
   formatParentIntakeName,
+  siblingReasonLabel,
   sortBeneficiariesOfficial,
 } from '../utils/formatters';
 import { evaluateChildWho, whoSeverityClasses } from '../utils/whoGrowth';
@@ -38,6 +40,8 @@ type NsFilter = 'ALL' | 'AT_RISK' | 'MISSING_BASELINE' | 'PENDING_MIDLINE' | 'PE
 interface CenterRosterViewProps {
   center: Center;
   childrenRecords: ChildRecord[];
+  allCenters?: Center[];
+  allChildren?: ChildRecord[];
   onBack: () => void;
   onEditCenter: () => void;
   onNewChild: (defaultType: BeneficiaryType) => void;
@@ -51,16 +55,16 @@ interface CenterRosterViewProps {
   onOpenRecovery: () => void;
   onOpenBnisTracker: () => void;
   onOpenAudit: () => void;
-  onOpenQrScanner: () => void;
   onOpenReEnroll: () => void;
   onQuickPrintList: (listType: BeneficiaryType) => void;
-  onOpenDocumentStudio: () => void;
   attendanceDaysCount?: number;
 }
 
 export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
   center,
   childrenRecords,
+  allCenters = [],
+  allChildren = [],
   onBack,
   onEditCenter,
   onNewChild,
@@ -74,10 +78,8 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
   onOpenRecovery,
   onOpenBnisTracker,
   onOpenAudit,
-  onOpenQrScanner,
   onOpenReEnroll,
   onQuickPrintList,
-  onOpenDocumentStudio,
   attendanceDaysCount = 0,
 }) => {
   const [activeTab, setActiveTab] = useState<RosterTab>('ORIGINAL');
@@ -101,6 +103,40 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
   }, [childrenRecords]);
 
   const auditCount = useMemo(() => auditCenterCompleteness(childrenRecords).length, [childrenRecords]);
+
+  const { duplicatePairs, duplicateByChildId, siblingByChildId } = useMemo(() => {
+    const scopeChildren = allChildren.length > 0 ? allChildren : childrenRecords;
+    const scopeCenters = allCenters.length > 0 ? allCenters : [center];
+    const dupPairs = auditAllDuplicates(scopeChildren, scopeCenters, center.id);
+    const sibPairs = auditAllPossibleSiblings(scopeChildren, scopeCenters, center.id);
+
+    const dupMap = new Map<string, string[]>();
+    for (const pair of dupPairs) {
+      const noteA = `${duplicateReasonLabel(pair.matchReason)} with ${formatChildIntakeName(pair.childB)} (${pair.centerBName})`;
+      const noteB = `${duplicateReasonLabel(pair.matchReason)} with ${formatChildIntakeName(pair.childA)} (${pair.centerAName})`;
+      dupMap.set(pair.childA.id, [...(dupMap.get(pair.childA.id) || []), noteA]);
+      dupMap.set(pair.childB.id, [...(dupMap.get(pair.childB.id) || []), noteB]);
+    }
+
+    const sibMap = new Map<string, { count: number; hasTwin: boolean; notes: string[] }>();
+    const addSib = (childId: string, otherName: string, otherCenter: string, reason: string, isTwin: boolean) => {
+      const cur = sibMap.get(childId) || { count: 0, hasTwin: false, notes: [] };
+      cur.count += 1;
+      if (isTwin) cur.hasTwin = true;
+      cur.notes.push(`${reason}: ${otherName} (${otherCenter})`);
+      sibMap.set(childId, cur);
+    };
+    for (const pair of sibPairs) {
+      const isTwin = pair.matchReason === 'POSSIBLE_TWINS';
+      const label = siblingReasonLabel(pair.matchReason);
+      addSib(pair.childA.id, formatChildIntakeName(pair.childB), pair.centerBName, label, isTwin);
+      addSib(pair.childB.id, formatChildIntakeName(pair.childA), pair.centerAName, label, isTwin);
+    }
+
+    return { duplicatePairs: dupPairs, duplicateByChildId: dupMap, siblingByChildId: sibMap };
+  }, [allChildren, allCenters, childrenRecords, center]);
+
+  const totalAuditAlerts = auditCount + duplicatePairs.length;
 
   const displayedRows = useMemo(() => {
     const byTab =
@@ -194,16 +230,8 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
           </div>
         </div>
 
-        {/* Direct Center Actions */}
+        {/* Direct Center Actions (Encode Child lives in Top Header; Document Studio lives in Sidebar) */}
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onNewChild('ORIGINAL')}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-4 py-2 text-xs font-semibold text-white hover:bg-[#215195] whitespace-nowrap cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            New Child
-          </button>
           <button
             type="button"
             onClick={() => onNewChild('ADDITIONAL')}
@@ -219,14 +247,6 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
           >
             <Printer className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
             Print {beneficiaryTypeLabel(activePrintTarget)}
-          </button>
-          <button
-            type="button"
-            onClick={onOpenDocumentStudio}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#1F2735] px-3.5 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] whitespace-nowrap cursor-pointer"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B]" />
-            Document Studio
           </button>
         </div>
       </div>
@@ -280,13 +300,14 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
           type="button"
           onClick={onOpenAudit}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
+          title="Audit missing BNIS fields, possible duplicates, and detected sibling/twin relations"
         >
           <AlertTriangle
             className={`w-3.5 h-3.5 ${
-              auditCount > 0 ? 'text-[#E05D3C]' : 'text-[#6B9E2E]'
+              totalAuditAlerts > 0 ? 'text-[#E05D3C]' : 'text-[#6B9E2E]'
             }`}
           />
-          Audit ({auditCount})
+          Audit &amp; Duplicates (<span className="font-mono-num">{totalAuditAlerts}</span>)
         </button>
         <button
           type="button"
@@ -296,14 +317,6 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
         >
           <UserCheck className="w-3.5 h-3.5" />
           Re-Enroll Prev. Cycle
-        </button>
-        <button
-          type="button"
-          onClick={onOpenQrScanner}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <QrCode className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
-          QR Scan
         </button>
       </div>
 
@@ -431,7 +444,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                   </td>
 
                   <td className="py-3.5 px-4">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <button
                         type="button"
                         onClick={() => onEditChild(child, 1)}
@@ -444,6 +457,32 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                           className="w-3.5 h-3.5 text-[#6B9E2E] shrink-0"
                           aria-label="BNIS Encoded"
                         />
+                      )}
+                      {duplicateByChildId.has(child.id) && (
+                        <button
+                          type="button"
+                          onClick={onOpenAudit}
+                          title={duplicateByChildId.get(child.id)?.join(' | ')}
+                          className="inline-flex items-center gap-1 rounded bg-[#FFE0DF] dark:bg-[#441618] px-1.5 py-0.5 text-[10px] font-bold text-[#B71C1C] dark:text-[#FF9494] hover:opacity-85 cursor-pointer"
+                        >
+                          <AlertTriangle className="w-3 h-3" />
+                          Possible Duplicate
+                        </button>
+                      )}
+                      {siblingByChildId.has(child.id) && (
+                        <button
+                          type="button"
+                          onClick={onOpenAudit}
+                          title={siblingByChildId.get(child.id)?.notes.join(' | ')}
+                          className="inline-flex items-center gap-1 rounded bg-[#D7F3F2] dark:bg-[#123A3B] px-1.5 py-0.5 text-[10px] font-semibold text-[#084C4C] dark:text-[#8BE6E4] hover:opacity-85 cursor-pointer"
+                        >
+                          <Users className="w-3 h-3" />
+                          {siblingByChildId.get(child.id)?.hasTwin
+                            ? 'Possible Twin'
+                            : `${siblingByChildId.get(child.id)?.count} Sibling${
+                                (siblingByChildId.get(child.id)?.count || 0) > 1 ? 's' : ''
+                              }`}
+                        </button>
                       )}
                     </div>
                     <div className="mt-1 flex items-center gap-2 text-[11px] text-[#4B5669] dark:text-[#9AA7BC] font-mono-num">

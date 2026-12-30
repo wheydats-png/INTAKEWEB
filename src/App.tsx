@@ -19,7 +19,6 @@ import {
   PanelLeftOpen,
   Plus,
   QrCode,
-  RefreshCw,
   RotateCcw,
   Settings,
   Sun,
@@ -855,36 +854,9 @@ export default function App() {
         )}
       </nav>
 
-      {/* Bottom Controls: Check for Updates, PWA Install, Theme & PIN Lock */}
+      {/* Bottom Controls: PWA Install, Theme & PIN Lock */}
       <div className="p-3 border-t border-[#CBD5E4] dark:border-[#2D394D] space-y-2 shrink-0">
         {(!sidebarCollapsed || mobile) && <PWAInstallButton compact />}
-
-        <button
-          type="button"
-          disabled={checkingUpdate}
-          onClick={() => {
-            setView('BACKUP');
-            setMobileMenuOpen(false);
-            void handleCheckForUpdates();
-          }}
-          title="Check for System Updates"
-          className={`w-full flex items-center justify-center gap-2 rounded-lg border py-2 px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
-            hasPendingUpdate
-              ? 'border-[#6B9E2E] bg-[#E1F3C6]/60 dark:bg-[#243812] text-[#1F3806] dark:text-[#E1F3C6]'
-              : 'border-[#CBD5E4] dark:border-[#2D394D] text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735]'
-          }`}
-        >
-          <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${checkingUpdate ? 'animate-spin' : ''}`} />
-          {(!sidebarCollapsed || mobile) && (
-            <span className="truncate">
-              {checkingUpdate
-                ? 'Checking...'
-                : hasPendingUpdate
-                ? 'Update Available!'
-                : 'Check for Updates'}
-            </span>
-          )}
-        </button>
 
         <div className="flex items-center gap-1.5">
           <button
@@ -1057,12 +1029,6 @@ export default function App() {
               onEditCenter={(ct) => setCenterModalState({ open: true, editing: ct })}
               onDeleteCenter={handleDeleteCenter}
               onLoadSampleCenter={() => void handleLoadSampleCenter()}
-              onOpenBackup={() => setView('BACKUP')}
-              onOpenDocumentStudio={(id) => {
-                if (id) setActiveCenterId(id);
-                setView('DOCUMENT_STUDIO');
-              }}
-              onOpenLguReports={() => setView('LGU_REPORTS')}
               onRollForwardCenter={(ct) => setRollForwardCenter(ct)}
             />
           )}
@@ -1085,6 +1051,8 @@ export default function App() {
             <CenterRosterView
               center={activeCenter}
               childrenRecords={activeCenterChildren}
+              allCenters={centers}
+              allChildren={childrenRecords}
               attendanceDaysCount={activeCenterAttendance.length}
               onBack={() => setView('DASHBOARD')}
               onEditCenter={() => setCenterModalState({ open: true, editing: activeCenter })}
@@ -1126,10 +1094,8 @@ export default function App() {
               onOpenBatchWeighing={() => setView('BATCH_WEIGHING')}
               onOpenBnisTracker={() => setView('BNIS_TRACKER')}
               onOpenAudit={() => setAuditOpen(true)}
-              onOpenQrScanner={() => setQrOpen(true)}
               onOpenReEnroll={() => setReEnrollOpen(true)}
               onQuickPrintList={(t) => void handleQuickPrintList(t)}
-              onOpenDocumentStudio={() => setView('DOCUMENT_STUDIO')}
             />
           )}
 

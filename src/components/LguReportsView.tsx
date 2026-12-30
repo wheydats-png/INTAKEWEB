@@ -7,11 +7,19 @@ import {
   FileSpreadsheet,
   FileText,
   Printer,
+  Users,
   X,
 } from 'lucide-react';
 import { AppSettings, AttendanceRecord, Center, ChildRecord, PaperSize } from '../types/bnis';
 import { exportLguConsolidatedExcel } from '../utils/excelExport';
-import { auditAllDuplicates, duplicateReasonLabel, formatChildIntakeName } from '../utils/formatters';
+import {
+  auditAllDuplicates,
+  auditAllPossibleSiblings,
+  duplicateReasonLabel,
+  formatChildIntakeName,
+  formatDateInWords,
+  siblingReasonLabel,
+} from '../utils/formatters';
 import { generateLguConsolidatedPdf } from '../utils/pdfStudio';
 import { evaluateChildWho } from '../utils/whoGrowth';
 
@@ -37,7 +45,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
   const [paperSize, setPaperSize] = useState<PaperSize>(settings.defaultPaperSize || 'legal');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [previewPdf, setPreviewPdf] = useState<{ blobUrl: string; filename: string } | null>(null);
-  const [showDuplicatesDrawer, setShowDuplicatesDrawer] = useState(false);
+  const [activeAuditDrawer, setActiveAuditDrawer] = useState<'none' | 'duplicates' | 'siblings'>('none');
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
@@ -86,6 +94,11 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
 
   const crossCenterDuplicates = useMemo(
     () => auditAllDuplicates(filteredChildren, filteredCenters),
+    [filteredChildren, filteredCenters]
+  );
+
+  const possibleSiblings = useMemo(
+    () => auditAllPossibleSiblings(filteredChildren, filteredCenters),
     [filteredChildren, filteredCenters]
   );
 
@@ -364,20 +377,37 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
               </button>
             </div>
 
-            {crossCenterDuplicates.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowDuplicatesDrawer((prev) => !prev)}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#FEF2F2] dark:bg-[#3A1E22] text-[#D32F2F] dark:text-[#FCA5A5] border border-[#FECACA] dark:border-[#7F1D1D] whitespace-nowrap cursor-pointer"
-              >
-                <AlertTriangle className="w-4 h-4" />
-                {crossCenterDuplicates.length} Cross-Center Duplicate{crossCenterDuplicates.length > 1 ? 's' : ''} Detected — Inspect
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {crossCenterDuplicates.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveAuditDrawer((prev) => (prev === 'duplicates' ? 'none' : 'duplicates'))
+                  }
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#FEF2F2] dark:bg-[#3A1E22] text-[#D32F2F] dark:text-[#FCA5A5] border border-[#FECACA] dark:border-[#7F1D1D] whitespace-nowrap cursor-pointer"
+                >
+                  <AlertTriangle className="w-4 h-4" />
+                  {crossCenterDuplicates.length} Duplicate{crossCenterDuplicates.length > 1 ? 's' : ''} — Inspect
+                </button>
+              )}
+              {possibleSiblings.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveAuditDrawer((prev) => (prev === 'siblings' ? 'none' : 'siblings'))
+                  }
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#D7F3F2]/55 dark:bg-[#123A3B]/65 text-[#084C4C] dark:text-[#8BE6E4] border border-[#0D7A7A]/35 whitespace-nowrap cursor-pointer"
+                >
+                  <Users className="w-4 h-4" />
+                  {possibleSiblings.length} Possible Sibling{possibleSiblings.length > 1 ? 's' : ''} / Twin
+                  {possibleSiblings.length > 1 ? 's' : ''}
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Expandable Cross-Center Duplicate Audit Panel */}
-          {showDuplicatesDrawer && crossCenterDuplicates.length > 0 && (
+          {activeAuditDrawer === 'duplicates' && crossCenterDuplicates.length > 0 && (
             <div className="bg-white dark:bg-[#19202C] border border-[#FCA5A5] dark:border-[#7F1D1D] rounded-xl p-6 space-y-4">
               <div className="flex items-center justify-between gap-4">
                 <div>
@@ -385,12 +415,13 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                     Cross-Center Duplicate Child &amp; PhilSys PSN Matches ({crossCenterDuplicates.length})
                   </h3>
                   <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-0.5">
-                    Review overlapping children encoded in more than one center or with duplicate PhilSys PSNs.
+                    Checks identical PhilSys PSNs, exact &amp; phonetic name variants, swapped first/last names, and
+                    probable DOB typos across centers.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowDuplicatesDrawer(false)}
+                  onClick={() => setActiveAuditDrawer('none')}
                   className="p-1.5 rounded-lg text-[#4B5669] hover:bg-[#F2F5FA] dark:hover:bg-[#222B3B] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -401,7 +432,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                 <table className="w-full text-xs text-left border-collapse">
                   <thead>
                     <tr className="border-b border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#A3B0C5]">
-                      <th className="py-2.5 pr-4 font-semibold">Match Type</th>
+                      <th className="py-2.5 pr-4 font-semibold">Match Type &amp; Reason</th>
                       <th className="py-2.5 pr-4 font-semibold">Record A</th>
                       <th className="py-2.5 pr-4 font-semibold">Record B</th>
                       <th className="py-2.5 font-semibold text-right">Action</th>
@@ -410,15 +441,31 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                   <tbody className="divide-y divide-[#E4EAF3] dark:divide-[#242F42]">
                     {crossCenterDuplicates.map((pair) => (
                       <tr key={pair.id}>
-                        <td className="py-3 pr-4 font-semibold text-[#D32F2F] dark:text-[#FCA5A5]">
-                          {duplicateReasonLabel(pair.matchReason)}
+                        <td className="py-3 pr-4">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                pair.confidence === 'HIGH'
+                                  ? 'bg-[#FFE0DF] text-[#B71C1C] dark:bg-[#441618] dark:text-[#FF9494]'
+                                  : 'bg-[#FFF0D1] text-[#9C5900] dark:bg-[#3D2B0D] dark:text-[#FFCA6B]'
+                              }`}
+                            >
+                              {pair.confidence}
+                            </span>
+                            <span className="font-semibold text-[#D32F2F] dark:text-[#FCA5A5]">
+                              {duplicateReasonLabel(pair.matchReason)}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[#4B5669] dark:text-[#A3B0C5] mt-0.5">
+                            {pair.detail}
+                          </div>
                         </td>
                         <td className="py-3 pr-4">
                           <div className="font-semibold text-[#141923] dark:text-[#F4F7FC]">
                             {formatChildIntakeName(pair.childA)}
                           </div>
                           <div className="text-[#4B5669] dark:text-[#A3B0C5] font-mono-num mt-0.5">
-                            {pair.centerAName} · {pair.childA.childCode}
+                            {pair.centerAName} · {pair.childA.childCode} · {formatDateInWords(pair.childA.dob) || 'No DOB'}
                             {pair.childA.childPsn ? ` · PSN: ${pair.childA.childPsn}` : ''}
                           </div>
                         </td>
@@ -427,7 +474,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                             {formatChildIntakeName(pair.childB)}
                           </div>
                           <div className="text-[#4B5669] dark:text-[#A3B0C5] font-mono-num mt-0.5">
-                            {pair.centerBName} · {pair.childB.childCode}
+                            {pair.centerBName} · {pair.childB.childCode} · {formatDateInWords(pair.childB.dob) || 'No DOB'}
                             {pair.childB.childPsn ? ` · PSN: ${pair.childB.childPsn}` : ''}
                           </div>
                         </td>
@@ -438,6 +485,82 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                             className="text-xs font-semibold text-[#2962B2] dark:text-[#8FB8FF] hover:underline cursor-pointer"
                           >
                             Open Center A
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Expandable Possible Siblings & Twins Panel */}
+          {activeAuditDrawer === 'siblings' && possibleSiblings.length > 0 && (
+            <div className="bg-white dark:bg-[#19202C] border border-[#0D7A7A]/40 rounded-xl p-6 space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-sm font-bold text-[#084C4C] dark:text-[#8BE6E4]">
+                    Detected Possible Sibling &amp; Twin Relations ({possibleSiblings.length})
+                  </h3>
+                  <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-0.5">
+                    Legitimate household sibling/twin pairs linked by 4Ps Household ID, Parent/Guardian name, Middle +
+                    Last Name, or shared DOB with different first names.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveAuditDrawer('none')}
+                  className="p-1.5 rounded-lg text-[#4B5669] hover:bg-[#F2F5FA] dark:hover:bg-[#222B3B] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#A3B0C5]">
+                      <th className="py-2.5 pr-4 font-semibold">Relationship Link</th>
+                      <th className="py-2.5 pr-4 font-semibold">Child A</th>
+                      <th className="py-2.5 pr-4 font-semibold">Child B</th>
+                      <th className="py-2.5 font-semibold text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E4EAF3] dark:divide-[#242F42]">
+                    {possibleSiblings.map((pair) => (
+                      <tr key={pair.id}>
+                        <td className="py-3 pr-4">
+                          <span className="rounded bg-[#D7F3F2] dark:bg-[#123A3B] px-2 py-0.5 text-[11px] font-bold text-[#084C4C] dark:text-[#8BE6E4]">
+                            {siblingReasonLabel(pair.matchReason)}
+                          </span>
+                          <div className="text-[11px] text-[#4B5669] dark:text-[#A3B0C5] mt-1">
+                            {pair.detail}
+                          </div>
+                        </td>
+                        <td className="py-3 pr-4">
+                          <div className="font-semibold text-[#141923] dark:text-[#F4F7FC]">
+                            {formatChildIntakeName(pair.childA)}
+                          </div>
+                          <div className="text-[#4B5669] dark:text-[#A3B0C5] font-mono-num mt-0.5">
+                            {pair.centerAName} · {formatDateInWords(pair.childA.dob) || 'No DOB'}
+                          </div>
+                        </td>
+                        <td className="py-3 pr-4">
+                          <div className="font-semibold text-[#141923] dark:text-[#F4F7FC]">
+                            {formatChildIntakeName(pair.childB)}
+                          </div>
+                          <div className="text-[#4B5669] dark:text-[#A3B0C5] font-mono-num mt-0.5">
+                            {pair.centerBName} · {formatDateInWords(pair.childB.dob) || 'No DOB'}
+                          </div>
+                        </td>
+                        <td className="py-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => onOpenCenter(pair.childA.centerId)}
+                            className="text-xs font-semibold text-[#2962B2] dark:text-[#8FB8FF] hover:underline cursor-pointer"
+                          >
+                            Open Center
                           </button>
                         </td>
                       </tr>

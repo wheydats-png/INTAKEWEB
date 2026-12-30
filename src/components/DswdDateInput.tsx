@@ -26,6 +26,103 @@ function getDaysInMonth(year: number, month1To12: number): number {
   return new Date(year, month1To12, 0).getDate();
 }
 
+function findCanonicalMonthTitle(word: string): string | null {
+  const lower = word.toLowerCase();
+  return MONTH_NAMES_TITLE.find((m) => m.toLowerCase() === lower) ?? null;
+}
+
+/**
+ * Live keystroke formatter for Date of Birth ("words" mode):
+ * Typing a month number immediately expands it to the full English month word
+ * (e.g., "4" -> "April ", "01" or "1 " or "1/" -> "January ", "12" -> "December "),
+ * while keeping the day and year numeric (e.g., "April 15, 2022").
+ */
+function autoFormatWordsDateInput(prev: string, next: string): string {
+  // Handle pasted complete dates (e.g., "04/15/2022" or "2022-04-15")
+  if (Math.abs(next.length - prev.length) > 1) {
+    const pastedIso = parseDswdDateInput(next.trim());
+    if (pastedIso) {
+      return formatDateInWords(pastedIso);
+    }
+  }
+
+  // Never fight Backspace / Delete, unless the user replaced a full/partial text date with a single month digit 2-9
+  if (next.length < prev.length) {
+    if (/^[2-9]$/.test(next) && !/^\d+$/.test(prev)) {
+      return `${MONTH_NAMES_TITLE[Number(next) - 1]} `;
+    }
+    return next;
+  }
+
+  // 1. Single digit 2-9 at start -> immediately convert to Month word + space (e.g., "4" -> "April ")
+  if (/^[2-9]$/.test(next)) {
+    return `${MONTH_NAMES_TITLE[Number(next) - 1]} `;
+  }
+
+  // 2. "1" + separator (space, slash, dash, comma) -> "January "
+  if (/^1[\/\-\s,]$/.test(next)) {
+    return `${MONTH_NAMES_TITLE[0]} `;
+  }
+
+  // 3. Two-digit month 01-09 or 10-12 (optional trailing separator) -> Month word + space
+  const twoDigitMonth = next.match(/^(0[1-9]|1[0-2])[\/\-\s,]?$/);
+  if (twoDigitMonth) {
+    const monthNum = parseInt(twoDigitMonth[1], 10);
+    return `${MONTH_NAMES_TITLE[monthNum - 1]} `;
+  }
+
+  // 4. Absorb stray separator right after an already-expanded month word (e.g., user typed "4/" -> "April /")
+  const strayAfterMonth = next.match(/^([A-Za-z]+)\s+[\/\-\s,]+$/);
+  if (strayAfterMonth) {
+    const monthWord = findCanonicalMonthTitle(strayAfterMonth[1]);
+    if (monthWord) {
+      return `${monthWord} `;
+    }
+  }
+
+  // 5. Month + 1-2 digit day + separator -> "April 15, "
+  const monthDaySep = next.match(/^([A-Za-z]+)\s+(\d{1,2})[\/\-\s,]$/);
+  if (monthDaySep) {
+    const monthWord = findCanonicalMonthTitle(monthDaySep[1]);
+    const dayNum = parseInt(monthDaySep[2], 10);
+    if (monthWord && dayNum >= 1 && dayNum <= 31) {
+      return `${monthWord} ${dayNum}, `;
+    }
+  }
+
+  // 6. Continuous typing: Month + single day digit + year start digit where 2-digit day > 31 (e.g., "April 52" -> "April 5, 2")
+  const monthOneDayAndYear = next.match(/^([A-Za-z]+)\s+([1-9])(\d)$/);
+  if (monthOneDayAndYear) {
+    const monthWord = findCanonicalMonthTitle(monthOneDayAndYear[1]);
+    const combinedDay = parseInt(monthOneDayAndYear[2] + monthOneDayAndYear[3], 10);
+    if (monthWord && combinedDay > 31) {
+      return `${monthWord} ${parseInt(monthOneDayAndYear[2], 10)}, ${monthOneDayAndYear[3]}`;
+    }
+  }
+
+  // 7. Continuous typing: Month + 2-digit day + first digit of year (e.g., "April 152" -> "April 15, 2")
+  const monthTwoDayAndYear = next.match(/^([A-Za-z]+)\s+(\d{2})(\d)$/);
+  if (monthTwoDayAndYear) {
+    const monthWord = findCanonicalMonthTitle(monthTwoDayAndYear[1]);
+    const dayNum = parseInt(monthTwoDayAndYear[2], 10);
+    if (monthWord && dayNum >= 1 && dayNum <= 31) {
+      return `${monthWord} ${dayNum}, ${monthTwoDayAndYear[3]}`;
+    }
+  }
+
+  // 8. Absorb stray separator right after "Month DD, " (e.g., "April 15, /" -> "April 15, ")
+  const strayAfterDay = next.match(/^([A-Za-z]+)\s+(\d{1,2}),\s*[\/\-\s,]+$/);
+  if (strayAfterDay) {
+    const monthWord = findCanonicalMonthTitle(strayAfterDay[1]);
+    const dayNum = parseInt(strayAfterDay[2], 10);
+    if (monthWord && dayNum >= 1 && dayNum <= 31) {
+      return `${monthWord} ${dayNum}, `;
+    }
+  }
+
+  return next;
+}
+
 export const DswdDateInput: React.FC<DswdDateInputProps> = ({
   value,
   onChange,
@@ -40,7 +137,7 @@ export const DswdDateInput: React.FC<DswdDateInputProps> = ({
 }) => {
   const isWords = displayFormat === 'words';
   const formatIso = (iso: string) => (isWords ? formatDateInWords(iso) : formatDswdDate(iso));
-  const resolvedPlaceholder = placeholder || (isWords ? 'January 15, 2022' : 'MMMM/DD/YYYY');
+  const resolvedPlaceholder = placeholder || (isWords ? 'e.g., 4 → April 15, 2022' : 'MMMM/DD/YYYY');
 
   const [text, setText] = useState<string>(() => (value ? formatIso(value) : ''));
   const [invalid, setInvalid] = useState(false);
@@ -155,7 +252,8 @@ export const DswdDateInput: React.FC<DswdDateInputProps> = ({
         aria-label={ariaLabel || (isWords ? 'Date in words (e.g., January 15, 2022)' : 'Date in MMMM/DD/YYYY format')}
         placeholder={resolvedPlaceholder}
         onChange={(e) => {
-          const next = e.target.value;
+          const rawNext = e.target.value;
+          const next = isWords ? autoFormatWordsDateInput(text, rawNext) : rawNext;
           setText(next);
           if (!next.trim()) {
             setInvalid(false);
@@ -199,7 +297,7 @@ export const DswdDateInput: React.FC<DswdDateInputProps> = ({
       {invalid && !compact && (
         <p className="mt-1 text-[11px] font-medium text-[#D32F2F] dark:text-[#FF9494]">
           {isWords
-            ? 'Type date in words (e.g., January 15, 2022) or click the calendar icon.'
+            ? 'Type month # + day + year (e.g., 4 → April 15, 2022) or click the calendar icon.'
             : 'Use MMMM/DD/YYYY (e.g., JANUARY/15/2026) or click the calendar icon.'}
         </p>
       )}

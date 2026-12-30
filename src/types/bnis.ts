@@ -196,12 +196,21 @@ export interface AuditIssue {
   missingFields: { field: string; step: 1 | 2 | 3 | 4 }[];
 }
 
-export type DuplicateMatchReason = 'SAME_PSN' | 'SAME_NAME_DOB' | 'SIMILAR_NAME_DOB';
+export type DuplicateMatchReason =
+  | 'SAME_PSN'
+  | 'SAME_NAME_DOB'
+  | 'SWAPPED_NAME_DOB'
+  | 'SIMILAR_NAME_DOB'
+  | 'SAME_NAME_CLOSE_DOB';
+
+export type MatchConfidence = 'HIGH' | 'MEDIUM';
 
 export interface DuplicateMatch {
   existingChild: ChildRecord;
   centerName: string;
   matchReason: DuplicateMatchReason;
+  confidence: MatchConfidence;
+  detail: string;
 }
 
 export interface CrossCenterDuplicatePair {
@@ -211,6 +220,33 @@ export interface CrossCenterDuplicatePair {
   childB: ChildRecord;
   centerBName: string;
   matchReason: DuplicateMatchReason;
+  confidence: MatchConfidence;
+  detail: string;
+}
+
+export type SiblingMatchReason =
+  | 'POSSIBLE_TWINS'
+  | 'SAME_4PS_HOUSEHOLD'
+  | 'SAME_PARENT_NAME'
+  | 'SAME_SURNAME_AND_MIDDLE';
+
+export interface SiblingMatch {
+  existingChild: ChildRecord;
+  centerName: string;
+  matchReason: SiblingMatchReason;
+  confidence: MatchConfidence;
+  detail: string;
+}
+
+export interface SiblingRelationPair {
+  id: string;
+  childA: ChildRecord;
+  centerAName: string;
+  childB: ChildRecord;
+  centerBName: string;
+  matchReason: SiblingMatchReason;
+  confidence: MatchConfidence;
+  detail: string;
 }
 
 export interface BnisDesktopBridge {

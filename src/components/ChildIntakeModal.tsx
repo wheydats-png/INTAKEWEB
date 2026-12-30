@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, Save, X } from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, Copy, Save, Users, X } from 'lucide-react';
 import {
   DISABILITY_OPTIONS,
   EXTENSION_NAMES,
@@ -13,10 +13,13 @@ import {
   calculateAgeInDays,
   duplicateReasonLabel,
   findDuplicateChildren,
+  findPossibleSiblings,
   formatAgeHuman,
+  formatDateInWords,
   formatIntakeFullName,
   generateChildCode,
   generateId,
+  siblingReasonLabel,
   todayIsoDate,
   validateMiddleName,
 } from '../utils/formatters';
@@ -159,10 +162,84 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
         allChildren,
         allCenters,
         initialChild?.id,
-        childPsn
+        childPsn,
+        {
+          middleName,
+          noMiddleName,
+          parentFirstName,
+          parentLastName,
+          pantawidHouseholdNo,
+        }
       ),
-    [firstName, lastName, dob, allChildren, allCenters, initialChild?.id, childPsn]
+    [
+      firstName,
+      middleName,
+      noMiddleName,
+      lastName,
+      dob,
+      allChildren,
+      allCenters,
+      initialChild?.id,
+      childPsn,
+      parentFirstName,
+      parentLastName,
+      pantawidHouseholdNo,
+    ]
   );
+
+  const siblingMatches = useMemo(
+    () =>
+      findPossibleSiblings(
+        {
+          firstName,
+          middleName,
+          noMiddleName,
+          lastName,
+          dob,
+          childPsn,
+          parentFirstName,
+          parentLastName,
+          pantawidHouseholdNo,
+        },
+        allChildren,
+        allCenters,
+        initialChild?.id
+      ),
+    [
+      firstName,
+      middleName,
+      noMiddleName,
+      lastName,
+      dob,
+      childPsn,
+      parentFirstName,
+      parentLastName,
+      pantawidHouseholdNo,
+      allChildren,
+      allCenters,
+      initialChild?.id,
+    ]
+  );
+
+  const applySiblingFamilyDetails = (src: ChildRecord) => {
+    setParentFirstName(src.parentFirstName || '');
+    setParentMiddleName(src.parentMiddleName || '');
+    setParentNoMiddleName(Boolean(src.parentNoMiddleName));
+    setParentLastName(src.parentLastName || '');
+    setParentExtensionName(src.parentExtensionName || '');
+    setParentSex(src.parentSex || 'F');
+    setParentPsn(src.parentPsn || '');
+    setSourceOfIncome(src.sourceOfIncome || '');
+    setPantawidHouseholdNo(src.pantawidHouseholdNo || '');
+    setIpAffiliation(src.ipAffiliation || 'None');
+    setParentWithDisability(Boolean(src.parentWithDisability));
+    setAttendedPes(Boolean(src.attendedPes));
+    setChildOfSoloParent(Boolean(src.childOfSoloParent));
+    setMonitoredEo70(Boolean(src.monitoredEo70));
+    if (src.pesModules && src.pesModules.length > 0) {
+      setPesModules([...src.pesModules]);
+    }
+  };
 
   // Live WHO evaluations for the 3 stages
   const evalBaseline = useMemo(() => evaluateStage(sex, dob, baseline), [sex, dob, baseline]);
@@ -475,22 +552,60 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
             </div>
           )}
 
-          {/* Cross-Center Duplicate Warning */}
+          {/* Enhanced Cross-Center Duplicate Warning */}
           {duplicateMatches.length > 0 && (
             <div className="rounded-lg border border-[#E05D3C]/50 bg-[#FFF0D1] dark:bg-[#3D2B0D] px-4 py-3 flex items-start gap-3">
               <AlertTriangle className="w-4 h-4 text-[#9C5900] dark:text-[#FFCA6B] shrink-0 mt-0.5" />
-              <div className="text-xs text-[#9C5900] dark:text-[#FFCA6B] space-y-1">
+              <div className="text-xs text-[#9C5900] dark:text-[#FFCA6B] space-y-1.5">
                 <p className="font-bold">Possible Duplicate Child Detected Across Centers</p>
-                <ul className="space-y-0.5 list-disc list-inside">
+                <ul className="space-y-1 list-disc list-inside">
                   {duplicateMatches.map((m) => (
                     <li key={m.existingChild.id}>
-                      <strong>{duplicateReasonLabel(m.matchReason)}</strong> —{' '}
-                      {m.existingChild.firstName} {m.existingChild.lastName} ({m.existingChild.childCode}) in{' '}
-                      <strong>{m.centerName}</strong>
+                      <strong>[{m.confidence}] {duplicateReasonLabel(m.matchReason)}</strong> —{' '}
+                      {m.existingChild.firstName} {m.existingChild.lastName} ({m.existingChild.childCode}, DOB:{' '}
+                      {formatDateInWords(m.existingChild.dob) || '—'}) in <strong>{m.centerName}</strong>
+                      <span className="block pl-4 opacity-90">{m.detail}</span>
                     </li>
                   ))}
                 </ul>
                 <p>Verify before saving to avoid double counting across CDC / SNP centers.</p>
+              </div>
+            </div>
+          )}
+
+          {/* Live Possible Sibling / Twin Relation Banner */}
+          {siblingMatches.length > 0 && (
+            <div className="rounded-lg border border-[#0D7A7A]/40 bg-[#D7F3F2]/55 dark:bg-[#123A3B]/55 px-4 py-3 flex items-start gap-3">
+              <Users className="w-4 h-4 text-[#084C4C] dark:text-[#8BE6E4] shrink-0 mt-0.5" />
+              <div className="text-xs text-[#084C4C] dark:text-[#8BE6E4] space-y-1.5 flex-1">
+                <p className="font-bold">
+                  Possible Sibling / Family Relation Detected ({siblingMatches.length})
+                </p>
+                <ul className="space-y-1.5">
+                  {siblingMatches.slice(0, 3).map((m) => (
+                    <li
+                      key={m.existingChild.id}
+                      className="flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <span>
+                        <strong>{siblingReasonLabel(m.matchReason)}</strong> —{' '}
+                        {m.existingChild.firstName} {m.existingChild.lastName} (DOB:{' '}
+                        {formatDateInWords(m.existingChild.dob) || '—'}) in{' '}
+                        <strong>{m.centerName}</strong> · <span className="opacity-90">{m.detail}</span>
+                      </span>
+                      {!initialChild && (
+                        <button
+                          type="button"
+                          onClick={() => applySiblingFamilyDetails(m.existingChild)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#0D7A7A]/50 bg-white/80 dark:bg-[#19202C] px-2 py-0.5 text-[11px] font-semibold text-[#084C4C] dark:text-[#8BE6E4] hover:bg-white dark:hover:bg-[#222B3B] cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />
+                          Copy Parent &amp; 4Ps
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
               </div>
             </div>
           )}
@@ -612,7 +727,7 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
                     value={dob}
                     onChange={setDob}
                     displayFormat="words"
-                    placeholder="January 15, 2022"
+                    placeholder="e.g., 4 → April 15, 2022"
                     ariaLabel="Child Date of Birth in words"
                   />
                 </div>

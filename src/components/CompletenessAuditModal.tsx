@@ -1,12 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, AlertTriangle, CheckCircle2, Copy, Wrench, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Copy, Users, Wrench, X } from 'lucide-react';
 import { Center, ChildRecord } from '../types/bnis';
 import {
   auditAllDuplicates,
+  auditAllPossibleSiblings,
   auditCenterCompleteness,
   beneficiaryTypeLabel,
   duplicateReasonLabel,
   formatChildIntakeName,
+  formatDateInWords,
+  siblingReasonLabel,
 } from '../utils/formatters';
 
 interface CompletenessAuditModalProps {
@@ -28,13 +31,20 @@ export const CompletenessAuditModal: React.FC<CompletenessAuditModalProps> = ({
   onFixChild,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'missing' | 'duplicates'>('missing');
+  const [tab, setTab] = useState<'missing' | 'duplicates' | 'siblings'>('missing');
 
   const issues = useMemo(() => auditCenterCompleteness(childrenRecords), [childrenRecords]);
   const duplicates = useMemo(
     () =>
       allChildren.length > 0 && allCenters.length > 0
         ? auditAllDuplicates(allChildren, allCenters, activeCenterId)
+        : [],
+    [allChildren, allCenters, activeCenterId]
+  );
+  const siblings = useMemo(
+    () =>
+      allChildren.length > 0 && allCenters.length > 0
+        ? auditAllPossibleSiblings(allChildren, allCenters, activeCenterId)
         : [],
     [allChildren, allCenters, activeCenterId]
   );
@@ -45,10 +55,11 @@ export const CompletenessAuditModal: React.FC<CompletenessAuditModalProps> = ({
         <div className="px-6 py-4 border-b border-[#CBD5E4] dark:border-[#2D394D] flex items-center justify-between">
           <div>
             <h3 className="text-base font-bold text-[#141923] dark:text-[#EDF2FA]">
-              BNIS Encoding &amp; Duplicate Audit · {centerName}
+              BNIS Encoding, Duplicate &amp; Sibling Audit · {centerName}
             </h3>
             <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
-              {issues.length} completeness issue(s) · {duplicates.length} possible duplicate match(es)
+              {issues.length} missing field issue(s) · {duplicates.length} possible duplicate(s) · {siblings.length}{' '}
+              possible sibling/twin link(s)
             </p>
           </div>
           <button
@@ -60,12 +71,12 @@ export const CompletenessAuditModal: React.FC<CompletenessAuditModalProps> = ({
           </button>
         </div>
 
-        {/* Two Clean Audit Tabs */}
-        <div className="px-6 pt-3 border-b border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] flex items-center gap-2">
+        {/* Three Clean Audit Tabs */}
+        <div className="px-6 pt-3 border-b border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] flex items-center gap-2 overflow-x-auto">
           <button
             type="button"
             onClick={() => setTab('missing')}
-            className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
+            className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               tab === 'missing'
                 ? 'border-[#2962B2] text-[#2962B2] dark:border-[#8FB8FF] dark:text-[#8FB8FF]'
                 : 'border-transparent text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#141923] dark:hover:text-white'
@@ -76,14 +87,26 @@ export const CompletenessAuditModal: React.FC<CompletenessAuditModalProps> = ({
           <button
             type="button"
             onClick={() => setTab('duplicates')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               tab === 'duplicates'
                 ? 'border-[#E05D3C] text-[#E05D3C] dark:border-[#FFA58C] dark:text-[#FFA58C]'
                 : 'border-transparent text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#141923] dark:hover:text-white'
             }`}
           >
             <Copy className="w-3.5 h-3.5" />
-            Cross-Center Duplicates <span className="font-mono-num">({duplicates.length})</span>
+            Possible Duplicates <span className="font-mono-num">({duplicates.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('siblings')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+              tab === 'siblings'
+                ? 'border-[#0D7A7A] text-[#0D7A7A] dark:border-[#8BE6E4] dark:text-[#8BE6E4]'
+                : 'border-transparent text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#141923] dark:hover:text-white'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            Possible Siblings &amp; Twins <span className="font-mono-num">({siblings.length})</span>
           </button>
         </div>
 
@@ -138,19 +161,95 @@ export const CompletenessAuditModal: React.FC<CompletenessAuditModalProps> = ({
                 ))}
               </div>
             )
-          ) : duplicates.length === 0 ? (
+          ) : tab === 'duplicates' ? (
+            duplicates.length === 0 ? (
+              <div className="py-10 text-center">
+                <CheckCircle2 className="w-10 h-10 text-[#6B9E2E] mx-auto" />
+                <p className="mt-3 text-sm font-bold text-[#141923] dark:text-[#EDF2FA]">
+                  No Duplicate Children Detected
+                </p>
+                <p className="mt-1 text-xs text-[#4B5669] dark:text-[#9AA7BC]">
+                  Checked PhilSys PSNs, exact &amp; phonetic spellings, swapped first/last names, and likely DOB typos
+                  across all encoded centers.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[#CBD5E4]/70 dark:divide-[#2D394D] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl overflow-hidden">
+                {duplicates.map((pair, idx) => {
+                  const editableChildId =
+                    pair.childA.centerId === activeCenterId
+                      ? pair.childA.id
+                      : pair.childB.centerId === activeCenterId
+                      ? pair.childB.id
+                      : null;
+                  return (
+                    <div
+                      key={`${pair.childA.id}-${pair.childB.id}-${idx}`}
+                      className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-1.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <AlertTriangle className="w-4 h-4 text-[#E05D3C] shrink-0" />
+                          <span
+                            className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                              pair.confidence === 'HIGH'
+                                ? 'bg-[#FFE0DF] text-[#B71C1C] dark:bg-[#441618] dark:text-[#FF9494]'
+                                : 'bg-[#FFF0D1] text-[#9C5900] dark:bg-[#3D2B0D] dark:text-[#FFCA6B]'
+                            }`}
+                          >
+                            {pair.confidence} Confidence
+                          </span>
+                          <span className="rounded bg-[#FFF0D1] dark:bg-[#3D2B0D] px-2 py-0.5 text-[11px] font-bold text-[#9C5900] dark:text-[#FFCA6B]">
+                            {duplicateReasonLabel(pair.matchReason)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC]">{pair.detail}</p>
+                        <div className="text-xs text-[#141923] dark:text-[#EDF2FA] space-y-0.5">
+                          <p>
+                            <strong>Record A:</strong> {formatChildIntakeName(pair.childA)}{' '}
+                            <span className="font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">
+                              ({pair.childA.childCode})
+                            </span>{' '}
+                            · DOB: {formatDateInWords(pair.childA.dob) || '—'} · {pair.centerAName}
+                          </p>
+                          <p>
+                            <strong>Record B:</strong> {formatChildIntakeName(pair.childB)}{' '}
+                            <span className="font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">
+                              ({pair.childB.childCode})
+                            </span>{' '}
+                            · DOB: {formatDateInWords(pair.childB.dob) || '—'} · {pair.centerBName}
+                          </p>
+                        </div>
+                      </div>
+                      {editableChildId && (
+                        <button
+                          type="button"
+                          onClick={() => onFixChild(editableChildId, 1)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#215195] whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Wrench className="w-3.5 h-3.5" />
+                          Review Record
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )
+          ) : siblings.length === 0 ? (
             <div className="py-10 text-center">
-              <CheckCircle2 className="w-10 h-10 text-[#6B9E2E] mx-auto" />
+              <Users className="w-10 h-10 text-[#0D7A7A] dark:text-[#8BE6E4] mx-auto" />
               <p className="mt-3 text-sm font-bold text-[#141923] dark:text-[#EDF2FA]">
-                No Duplicate Children Detected
+                No Possible Sibling or Twin Pairs Detected
               </p>
               <p className="mt-1 text-xs text-[#4B5669] dark:text-[#9AA7BC]">
-                Checked PhilSys PSN numbers, exact Name + DOB, and similar spelling across all encoded centers.
+                Automatically links children sharing a 4Ps Household ID, Parent/Guardian name, Middle + Last Name, or
+                matching DOB with different first names (twins).
               </p>
             </div>
           ) : (
             <div className="divide-y divide-[#CBD5E4]/70 dark:divide-[#2D394D] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl overflow-hidden">
-              {duplicates.map((pair, idx) => {
+              {siblings.map((pair, idx) => {
                 const editableChildId =
                   pair.childA.centerId === activeCenterId
                     ? pair.childA.id
@@ -164,36 +263,40 @@ export const CompletenessAuditModal: React.FC<CompletenessAuditModalProps> = ({
                   >
                     <div className="min-w-0 space-y-1.5">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <AlertTriangle className="w-4 h-4 text-[#E05D3C] shrink-0" />
-                        <span className="rounded bg-[#FFF0D1] dark:bg-[#3D2B0D] px-2 py-0.5 text-[11px] font-bold text-[#9C5900] dark:text-[#FFCA6B]">
-                          {duplicateReasonLabel(pair.matchReason)}
+                        <Users className="w-4 h-4 text-[#0D7A7A] dark:text-[#8BE6E4] shrink-0" />
+                        <span className="rounded bg-[#D7F3F2] dark:bg-[#123A3B] px-2 py-0.5 text-[11px] font-bold text-[#084C4C] dark:text-[#8BE6E4]">
+                          {siblingReasonLabel(pair.matchReason)}
+                        </span>
+                        <span className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC]">
+                          {pair.confidence === 'HIGH' ? 'Strong family match' : 'Probable family match'}
                         </span>
                       </div>
+                      <p className="text-[11px] text-[#4B5669] dark:text-[#9AA7BC]">{pair.detail}</p>
                       <div className="text-xs text-[#141923] dark:text-[#EDF2FA] space-y-0.5">
                         <p>
-                          <strong>Record A:</strong> {formatChildIntakeName(pair.childA)}{' '}
+                          <strong>Child A:</strong> {formatChildIntakeName(pair.childA)}{' '}
                           <span className="font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">
                             ({pair.childA.childCode})
                           </span>{' '}
-                          · {pair.centerAName}
+                          · DOB: {formatDateInWords(pair.childA.dob) || '—'} · {pair.centerAName}
                         </p>
                         <p>
-                          <strong>Record B:</strong> {formatChildIntakeName(pair.childB)}{' '}
+                          <strong>Child B:</strong> {formatChildIntakeName(pair.childB)}{' '}
                           <span className="font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">
                             ({pair.childB.childCode})
                           </span>{' '}
-                          · {pair.centerBName}
+                          · DOB: {formatDateInWords(pair.childB.dob) || '—'} · {pair.centerBName}
                         </p>
                       </div>
                     </div>
                     {editableChildId && (
                       <button
                         type="button"
-                        onClick={() => onFixChild(editableChildId, 1)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#215195] whitespace-nowrap shrink-0 cursor-pointer"
+                        onClick={() => onFixChild(editableChildId, 3)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#1F2735] px-3 py-1.5 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <Wrench className="w-3.5 h-3.5" />
-                        Review Record
+                        Verify Family Info
                       </button>
                     )}
                   </div>
@@ -206,4 +309,3 @@ export const CompletenessAuditModal: React.FC<CompletenessAuditModalProps> = ({
     </div>
   );
 };
-

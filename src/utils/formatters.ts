@@ -6,7 +6,11 @@ import {
   CrossCenterDuplicatePair,
   DuplicateMatch,
   DuplicateMatchReason,
+  MatchConfidence,
   ReferralStatus,
+  SiblingMatch,
+  SiblingMatchReason,
+  SiblingRelationPair,
 } from '../types/bnis';
 
 export const MONTH_NAMES_UPPER = [
@@ -372,8 +376,25 @@ export function duplicateReasonLabel(reason: DuplicateMatchReason): string {
       return 'Same PhilSys PSN';
     case 'SAME_NAME_DOB':
       return 'Same Name & DOB';
+    case 'SWAPPED_NAME_DOB':
+      return 'Swapped First/Last Name & Same DOB';
     case 'SIMILAR_NAME_DOB':
-      return 'Similar Name & Same DOB';
+      return 'Similar / Phonetic Name & Same DOB';
+    case 'SAME_NAME_CLOSE_DOB':
+      return 'Same Name & Possible DOB Typo';
+  }
+}
+
+export function siblingReasonLabel(reason: SiblingMatchReason): string {
+  switch (reason) {
+    case 'POSSIBLE_TWINS':
+      return 'Possible Twins';
+    case 'SAME_4PS_HOUSEHOLD':
+      return 'Same 4Ps Household';
+    case 'SAME_PARENT_NAME':
+      return 'Same Parent / Guardian';
+    case 'SAME_SURNAME_AND_MIDDLE':
+      return 'Same Middle & Last Name';
   }
 }
 
@@ -399,6 +420,259 @@ export function nextCycleYearLabel(cycleYear: string): string {
   return 'CY 2027';
 }
 
+function normalizeNamePart(raw?: string | null): string {
+  if (!raw) return '';
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[.,'-]/g, ' ')
+    .replace(/\b(jr|sr|ii|iii|iv)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeNamePhonetic(raw?: string | null): string {
+  const norm = normalizeNamePart(raw);
+  if (!norm) return '';
+  return norm
+    .replace(/ph/g, 'p')
+    .replace(/c(?=[ei])/g, 's')
+    .replace(/c/g, 'k')
+    .replace(/qu/g, 'k')
+    .replace(/z/g, 's')
+    .replace(/v/g, 'b')
+    .replace(/f/g, 'p')
+    .replace(/y/g, 'i')
+    .replace(/([a-z])\1+/g, '$1');
+}
+
+function normalizeHouseholdId(raw?: string | null): string {
+  return (raw || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+}
+
+function detectCloseDobTypo(dobA: string, dobB: string): string | null {
+  if (!dobA || !dobB || dobA === dobB) return null;
+  const partsA = dobA.split('-');
+  const partsB = dobB.split('-');
+  if (partsA.length !== 3 || partsB.length !== 3) return null;
+  const [yA, mA, dA] = partsA.map((n) => parseInt(n, 10));
+  const [yB, mB, dB] = partsB.map((n) => parseInt(n, 10));
+  if ([yA, mA, dA, yB, mB, dB].some((n) => Number.isNaN(n))) return null;
+
+  if (yA === yB && mA === dB && dA === mB) {
+    return `Month/day may be swapped (${formatDateInWords(dobA)} vs ${formatDateInWords(dobB)})`;
+  }
+  if (yA === yB && mA === mB && Math.abs(dA - dB) <= 2) {
+    return `Day differs slightly (${formatDateInWords(dobA)} vs ${formatDateInWords(dobB)})`;
+  }
+  if (mA === mB && dA === dB && Math.abs(yA - yB) === 1) {
+    return `Birth year off by 1 (${formatDateInWords(dobA)} vs ${formatDateInWords(dobB)})`;
+  }
+  if (yA === yB && dA === dB && Math.abs(mA - mB) === 1) {
+    return `Birth month off by 1 (${formatDateInWords(dobA)} vs ${formatDateInWords(dobB)})`;
+  }
+  if (levenshteinDistance(dobA, dobB) === 1) {
+    return `1-digit DOB difference (${formatDateInWords(dobA)} vs ${formatDateInWords(dobB)})`;
+  }
+  return null;
+}
+
+export interface MatchCandidateProfile {
+  firstName: string;
+  middleName?: string;
+  noMiddleName?: boolean;
+  lastName: string;
+  dob: string;
+  childPsn?: string;
+  parentFirstName?: string;
+  parentLastName?: string;
+  pantawidHouseholdNo?: string;
+}
+
+function evaluateDuplicatePair(
+  a: MatchCandidateProfile,
+  b: MatchCandidateProfile
+): { matchReason: DuplicateMatchReason; confidence: MatchConfidence; detail: string } | null {
+  const aPsn = normalizePsn(a.childPsn);
+  const bPsn = normalizePsn(b.childPsn);
+  if (aPsn.length >= 6 && bPsn.length >= 6 && aPsn === bPsn) {
+    return {
+      matchReason: 'SAME_PSN',
+      confidence: 'HIGH',
+      detail: `Identical PhilSys PSN (${a.childPsn || b.childPsn})`,
+    };
+  }
+
+  const af = normalizeNamePart(a.firstName);
+  const al = normalizeNamePart(a.lastName);
+  const bf = normalizeNamePart(b.firstName);
+  const bl = normalizeNamePart(b.lastName);
+  const am = a.noMiddleName ? '' : normalizeNamePart(a.middleName);
+  const bm = b.noMiddleName ? '' : normalizeNamePart(b.middleName);
+  const aDob = (a.dob || '').trim();
+  const bDob = (b.dob || '').trim();
+
+  if (!af || !al || !bf || !bl) return null;
+
+  if (aDob && bDob && aDob === bDob) {
+    // 1. Exact First + Last + DOB
+    if (af === bf && al === bl) {
+      return {
+        matchReason: 'SAME_NAME_DOB',
+        confidence: 'HIGH',
+        detail: `Exact name & DOB (${formatDateInWords(aDob)})`,
+      };
+    }
+
+    // 2. Swapped First & Last Name with same DOB
+    if (af.length >= 2 && al.length >= 2 && af === bl && al === bf) {
+      return {
+        matchReason: 'SWAPPED_NAME_DOB',
+        confidence: 'HIGH',
+        detail: `First and Last name appear reversed with same DOB (${formatDateInWords(aDob)})`,
+      };
+    }
+
+    // 3. Phonetic equivalent or close spelling typo on same DOB (guarded against short-name twins like Ian vs Dan)
+    const afPh = normalizeNamePhonetic(a.firstName);
+    const alPh = normalizeNamePhonetic(a.lastName);
+    const bfPh = normalizeNamePhonetic(b.firstName);
+    const blPh = normalizeNamePhonetic(b.lastName);
+
+    if (afPh.length >= 3 && alPh.length >= 2 && afPh === bfPh && alPh === blPh) {
+      return {
+        matchReason: 'SIMILAR_NAME_DOB',
+        confidence: 'HIGH',
+        detail: `Phonetic spelling variant with same DOB (${formatDateInWords(aDob)})`,
+      };
+    }
+
+    const lastDist = levenshteinDistance(al, bl);
+    const firstDist = levenshteinDistance(af, bf);
+    const minFirstLen = Math.min(af.length, bf.length);
+    const firstTokenMatches = af.split(' ')[0] === bf.split(' ')[0] && af.split(' ')[0].length >= 3;
+
+    if (
+      al.length >= 2 &&
+      bl.length >= 2 &&
+      lastDist <= 1 &&
+      (firstTokenMatches ||
+        (minFirstLen >= 4 && firstDist <= 2 && firstDist + lastDist <= 2))
+    ) {
+      return {
+        matchReason: 'SIMILAR_NAME_DOB',
+        confidence: firstDist + lastDist <= 1 ? 'HIGH' : 'MEDIUM',
+        detail: `Close spelling match with same DOB (${formatDateInWords(aDob)})`,
+      };
+    }
+  }
+
+  // 4. Exact same First + Last name with a likely DOB typo (swapped day/month or 1-digit difference)
+  if (af === bf && al === bl && af.length >= 2 && al.length >= 2 && aDob && bDob && aDob !== bDob) {
+    const closeDobReason = detectCloseDobTypo(aDob, bDob);
+    if (closeDobReason) {
+      const bothHaveMiddle = am.length >= 2 && bm.length >= 2;
+      const middleMatches = bothHaveMiddle && am === bm;
+      const middleConflicts = bothHaveMiddle && levenshteinDistance(am, bm) > 2;
+      const aParent = `${normalizeNamePart(a.parentFirstName)} ${normalizeNamePart(a.parentLastName)}`.trim();
+      const bParent = `${normalizeNamePart(b.parentFirstName)} ${normalizeNamePart(b.parentLastName)}`.trim();
+      const parentMatches = Boolean(aParent && bParent && aParent === bParent);
+
+      if (!middleConflicts || parentMatches) {
+        return {
+          matchReason: 'SAME_NAME_CLOSE_DOB',
+          confidence: middleMatches || parentMatches ? 'HIGH' : 'MEDIUM',
+          detail: closeDobReason,
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+function evaluateSiblingPair(
+  a: MatchCandidateProfile,
+  b: MatchCandidateProfile
+): { matchReason: SiblingMatchReason; confidence: MatchConfidence; detail: string } | null {
+  // Never double-classify an exact/probable duplicate as a sibling
+  if (evaluateDuplicatePair(a, b) !== null) return null;
+
+  const af = normalizeNamePart(a.firstName);
+  const al = normalizeNamePart(a.lastName);
+  const am = a.noMiddleName ? '' : normalizeNamePart(a.middleName);
+  const bf = normalizeNamePart(b.firstName);
+  const bl = normalizeNamePart(b.lastName);
+  const bm = b.noMiddleName ? '' : normalizeNamePart(b.middleName);
+  const aDob = (a.dob || '').trim();
+  const bDob = (b.dob || '').trim();
+
+  const aHh = normalizeHouseholdId(a.pantawidHouseholdNo);
+  const bHh = normalizeHouseholdId(b.pantawidHouseholdNo);
+  const sameHousehold = aHh.length >= 6 && bHh.length >= 6 && aHh === bHh;
+
+  const apf = normalizeNamePart(a.parentFirstName);
+  const apl = normalizeNamePart(a.parentLastName);
+  const bpf = normalizeNamePart(b.parentFirstName);
+  const bpl = normalizeNamePart(b.parentLastName);
+  const hasBothParents = apf.length >= 2 && apl.length >= 2 && bpf.length >= 2 && bpl.length >= 2;
+  const sameParent =
+    hasBothParents &&
+    ((apf === bpf && apl === bpl) ||
+      (normalizeNamePhonetic(apf) === normalizeNamePhonetic(bpf) &&
+        normalizeNamePhonetic(apl) === normalizeNamePhonetic(bpl)) ||
+      (apl === bpl && levenshteinDistance(apf, bpf) <= 1 && Math.min(apf.length, bpf.length) >= 4));
+
+  const sameLastName = al.length >= 2 && bl.length >= 2 && (al === bl || normalizeNamePhonetic(al) === normalizeNamePhonetic(bl));
+  const sameMiddleName = am.length >= 2 && bm.length >= 2 && (am === bm || normalizeNamePhonetic(am) === normalizeNamePhonetic(bm));
+  const differentFirstName = Boolean(af && bf && af !== bf);
+
+  // 1. Possible Twins: Same DOB, different First Name, shared family link (Last name, 4Ps HH, or Parent)
+  if (aDob && bDob && aDob === bDob && differentFirstName && (sameLastName || sameHousehold || sameParent)) {
+    const link = sameHousehold
+      ? 'same 4Ps household'
+      : sameParent
+      ? 'same parent/guardian'
+      : 'same surname';
+    return {
+      matchReason: 'POSSIBLE_TWINS',
+      confidence: 'HIGH',
+      detail: `Same DOB (${formatDateInWords(aDob)}) & ${link}, different first name`,
+    };
+  }
+
+  // 2. Shared 4Ps / Pantawid Household ID
+  if (sameHousehold) {
+    return {
+      matchReason: 'SAME_4PS_HOUSEHOLD',
+      confidence: 'HIGH',
+      detail: `Shared 4Ps Household ID (${a.pantawidHouseholdNo || b.pantawidHouseholdNo})`,
+    };
+  }
+
+  // 3. Same Parent / Guardian Full Name
+  if (sameParent) {
+    const parentLabel = `${(b.parentFirstName || a.parentFirstName || '').trim()} ${(b.parentLastName || a.parentLastName || '').trim()}`.trim();
+    return {
+      matchReason: 'SAME_PARENT_NAME',
+      confidence: 'HIGH',
+      detail: `Same parent/guardian (${parentLabel})`,
+    };
+  }
+
+  // 4. Same Mother's Maiden / Middle Name + Same Last Name (classic Filipino sibling signature)
+  if (sameLastName && sameMiddleName && differentFirstName) {
+    return {
+      matchReason: 'SAME_SURNAME_AND_MIDDLE',
+      confidence: 'MEDIUM',
+      detail: `Same middle name (${(b.middleName || a.middleName || '').trim()}) & surname (${(b.lastName || a.lastName || '').trim()})`,
+    };
+  }
+
+  return null;
+}
+
 export function findDuplicateChildren(
   firstName: string,
   lastName: string,
@@ -406,66 +680,87 @@ export function findDuplicateChildren(
   allChildren: ChildRecord[],
   centers: Center[],
   excludeChildId?: string,
-  childPsn?: string
+  childPsn?: string,
+  extra?: {
+    middleName?: string;
+    noMiddleName?: boolean;
+    parentFirstName?: string;
+    parentLastName?: string;
+    pantawidHouseholdNo?: string;
+  }
 ): DuplicateMatch[] {
-  const f = firstName.trim().toLowerCase().replace(/\s+/g, ' ');
-  const l = lastName.trim().toLowerCase().replace(/\s+/g, ' ');
-  const d = dob.trim();
-  const normPsn = normalizePsn(childPsn);
-  const hasPsn = normPsn.length >= 6;
-  const hasNameDob = Boolean(f && l && d);
+  const candidate: MatchCandidateProfile = {
+    firstName,
+    lastName,
+    dob,
+    childPsn,
+    middleName: extra?.middleName,
+    noMiddleName: extra?.noMiddleName,
+    parentFirstName: extra?.parentFirstName,
+    parentLastName: extra?.parentLastName,
+    pantawidHouseholdNo: extra?.pantawidHouseholdNo,
+  };
 
-  if (!hasPsn && !hasNameDob) return [];
+  const hasPsn = normalizePsn(childPsn).length >= 6;
+  const hasName = Boolean(normalizeNamePart(firstName) && normalizeNamePart(lastName));
+  if (!hasPsn && !hasName) return [];
 
   const centerMap = new Map(centers.map((ct) => [ct.id, ct.facilityName]));
   const matches: DuplicateMatch[] = [];
 
   for (const child of allChildren) {
     if (excludeChildId && child.id === excludeChildId) continue;
-
-    // 1. Exact PhilSys PSN match (highest confidence — even across different spellings/centers)
-    if (hasPsn) {
-      const existingPsn = normalizePsn(child.childPsn);
-      if (existingPsn.length >= 6 && existingPsn === normPsn) {
-        matches.push({
-          existingChild: child,
-          centerName: centerMap.get(child.centerId) || 'Unknown Center',
-          matchReason: 'SAME_PSN',
-        });
-        continue;
-      }
-    }
-
-    // 2. Exact Name + DOB or close spelling match with same DOB
-    if (hasNameDob && child.dob === d) {
-      const cf = child.firstName.trim().toLowerCase().replace(/\s+/g, ' ');
-      const cl = child.lastName.trim().toLowerCase().replace(/\s+/g, ' ');
-      if (cf === f && cl === l) {
-        matches.push({
-          existingChild: child,
-          centerName: centerMap.get(child.centerId) || 'Unknown Center',
-          matchReason: 'SAME_NAME_DOB',
-        });
-      } else if (
-        cf.length >= 2 &&
-        cl.length >= 2 &&
-        f.length >= 2 &&
-        l.length >= 2 &&
-        levenshteinDistance(`${f} ${l}`, `${cf} ${cl}`) <= 2
-      ) {
-        matches.push({
-          existingChild: child,
-          centerName: centerMap.get(child.centerId) || 'Unknown Center',
-          matchReason: 'SIMILAR_NAME_DOB',
-        });
-      }
+    const hit = evaluateDuplicatePair(candidate, child);
+    if (hit) {
+      matches.push({
+        existingChild: child,
+        centerName: centerMap.get(child.centerId) || 'Unknown Center',
+        matchReason: hit.matchReason,
+        confidence: hit.confidence,
+        detail: hit.detail,
+      });
     }
   }
-  return matches;
+
+  return matches.sort((x, y) => (x.confidence === y.confidence ? 0 : x.confidence === 'HIGH' ? -1 : 1));
+}
+
+export function findPossibleSiblings(
+  candidate: MatchCandidateProfile,
+  allChildren: ChildRecord[],
+  centers: Center[],
+  excludeChildId?: string
+): SiblingMatch[] {
+  const hasEnough =
+    normalizeHouseholdId(candidate.pantawidHouseholdNo).length >= 6 ||
+    (normalizeNamePart(candidate.parentFirstName).length >= 2 &&
+      normalizeNamePart(candidate.parentLastName).length >= 2) ||
+    normalizeNamePart(candidate.lastName).length >= 2;
+  if (!hasEnough) return [];
+
+  const centerMap = new Map(centers.map((ct) => [ct.id, ct.facilityName]));
+  const matches: SiblingMatch[] = [];
+
+  for (const child of allChildren) {
+    if (excludeChildId && child.id === excludeChildId) continue;
+    const hit = evaluateSiblingPair(candidate, child);
+    if (hit) {
+      matches.push({
+        existingChild: child,
+        centerName: centerMap.get(child.centerId) || 'Unknown Center',
+        matchReason: hit.matchReason,
+        confidence: hit.confidence,
+        detail: hit.detail,
+      });
+    }
+  }
+
+  return matches.sort((x, y) => (x.confidence === y.confidence ? 0 : x.confidence === 'HIGH' ? -1 : 1));
 }
 
 /**
- * Scans a list of children across centers to find all duplicate pairs (Same PhilSys PSN, Same Name+DOB, or Similar Name+DOB).
+ * Scans a list of children across centers to find all duplicate pairs
+ * (Same PSN, Same Name+DOB, Swapped First/Last+DOB, Phonetic/Similar Name+DOB, or Same Name+Close DOB typo).
  */
 export function auditAllDuplicates(
   allChildren: ChildRecord[],
@@ -478,10 +773,6 @@ export function auditAllDuplicates(
 
   for (let i = 0; i < allChildren.length; i++) {
     const a = allChildren[i];
-    const aPsn = normalizePsn(a.childPsn);
-    const af = a.firstName.trim().toLowerCase().replace(/\s+/g, ' ');
-    const al = a.lastName.trim().toLowerCase().replace(/\s+/g, ' ');
-
     for (let j = i + 1; j < allChildren.length; j++) {
       const b = allChildren[j];
       if (scopeCenterId && a.centerId !== scopeCenterId && b.centerId !== scopeCenterId) {
@@ -490,27 +781,8 @@ export function auditAllDuplicates(
       const key = a.id < b.id ? `${a.id}__${b.id}` : `${b.id}__${a.id}`;
       if (seenKeys.has(key)) continue;
 
-      let matchReason: DuplicateMatchReason | null = null;
-      const bPsn = normalizePsn(b.childPsn);
-      if (aPsn.length >= 6 && bPsn.length >= 6 && aPsn === bPsn) {
-        matchReason = 'SAME_PSN';
-      } else if (a.dob && a.dob === b.dob && af && al) {
-        const bf = b.firstName.trim().toLowerCase().replace(/\s+/g, ' ');
-        const bl = b.lastName.trim().toLowerCase().replace(/\s+/g, ' ');
-        if (af === bf && al === bl) {
-          matchReason = 'SAME_NAME_DOB';
-        } else if (
-          af.length >= 2 &&
-          al.length >= 2 &&
-          bf.length >= 2 &&
-          bl.length >= 2 &&
-          levenshteinDistance(`${af} ${al}`, `${bf} ${bl}`) <= 2
-        ) {
-          matchReason = 'SIMILAR_NAME_DOB';
-        }
-      }
-
-      if (matchReason) {
+      const hit = evaluateDuplicatePair(a, b);
+      if (hit) {
         seenKeys.add(key);
         pairs.push({
           id: key,
@@ -518,12 +790,58 @@ export function auditAllDuplicates(
           centerAName: centerMap.get(a.centerId) || 'Unknown Center',
           childB: b,
           centerBName: centerMap.get(b.centerId) || 'Unknown Center',
-          matchReason,
+          matchReason: hit.matchReason,
+          confidence: hit.confidence,
+          detail: hit.detail,
         });
       }
     }
   }
-  return pairs;
+
+  return pairs.sort((x, y) => (x.confidence === y.confidence ? 0 : x.confidence === 'HIGH' ? -1 : 1));
+}
+
+/**
+ * Scans a list of children across centers to detect probable sibling & twin relationships
+ * (Possible Twins, Same 4Ps Household, Same Parent/Guardian, or Same Middle + Last Name).
+ */
+export function auditAllPossibleSiblings(
+  allChildren: ChildRecord[],
+  centers: Center[],
+  scopeCenterId?: string
+): SiblingRelationPair[] {
+  const centerMap = new Map(centers.map((ct) => [ct.id, ct.facilityName]));
+  const pairs: SiblingRelationPair[] = [];
+  const seenKeys = new Set<string>();
+
+  for (let i = 0; i < allChildren.length; i++) {
+    const a = allChildren[i];
+    for (let j = i + 1; j < allChildren.length; j++) {
+      const b = allChildren[j];
+      if (scopeCenterId && a.centerId !== scopeCenterId && b.centerId !== scopeCenterId) {
+        continue;
+      }
+      const key = a.id < b.id ? `${a.id}__${b.id}` : `${b.id}__${a.id}`;
+      if (seenKeys.has(key)) continue;
+
+      const hit = evaluateSiblingPair(a, b);
+      if (hit) {
+        seenKeys.add(key);
+        pairs.push({
+          id: key,
+          childA: a,
+          centerAName: centerMap.get(a.centerId) || 'Unknown Center',
+          childB: b,
+          centerBName: centerMap.get(b.centerId) || 'Unknown Center',
+          matchReason: hit.matchReason,
+          confidence: hit.confidence,
+          detail: hit.detail,
+        });
+      }
+    }
+  }
+
+  return pairs.sort((x, y) => (x.confidence === y.confidence ? 0 : x.confidence === 'HIGH' ? -1 : 1));
 }
 
 /**

@@ -8,14 +8,17 @@ import {
   Plus,
   Save,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { BeneficiaryType, Center, ChildRecord, Sex } from '../types/bnis';
 import {
   duplicateReasonLabel,
   findDuplicateChildren,
+  findPossibleSiblings,
   generateChildCode,
   generateId,
   normalizePsn,
+  siblingReasonLabel,
   validateMiddleName,
 } from '../utils/formatters';
 import { DswdDateInput } from './DswdDateInput';
@@ -161,7 +164,12 @@ export const FastBatchEncodingView: React.FC<FastBatchEncodingViewProps> = ({
     return rows.map((row, idx) => {
       const touched = isRowTouched(row);
       if (!touched) {
-        return { touched: false, errors: [] as string[], duplicateWarning: null as string | null };
+        return {
+          touched: false,
+          errors: [] as string[],
+          duplicateWarning: null as string | null,
+          siblingNote: null as string | null,
+        };
       }
 
       const errors: string[] = [];
@@ -171,7 +179,7 @@ export const FastBatchEncodingView: React.FC<FastBatchEncodingViewProps> = ({
       if (midErr) errors.push('Full Middle Name or N/A required');
       if (!row.dob) errors.push('DOB required');
 
-      // Check duplicates against existing DB across ALL centers
+      // Check duplicates against existing DB across ALL centers (with phonetic, swapped & DOB typo detection)
       const dbMatches = findDuplicateChildren(
         row.firstName,
         row.lastName,
@@ -179,7 +187,13 @@ export const FastBatchEncodingView: React.FC<FastBatchEncodingViewProps> = ({
         allChildren,
         allCenters,
         undefined,
-        row.childPsn
+        row.childPsn,
+        {
+          middleName: row.middleName,
+          noMiddleName: row.noMiddleName,
+          parentFirstName: row.parentFirstName,
+          parentLastName: row.parentLastName,
+        }
       );
 
       let duplicateWarning: string | null = null;
@@ -198,21 +212,71 @@ export const FastBatchEncodingView: React.FC<FastBatchEncodingViewProps> = ({
             duplicateWarning = `Duplicate PSN with Row #${prevIdx + 1}`;
             break;
           }
-          if (
-            f &&
-            l &&
-            row.dob &&
-            other.dob === row.dob &&
-            other.firstName.trim().toLowerCase() === f &&
-            other.lastName.trim().toLowerCase() === l
-          ) {
-            duplicateWarning = `Duplicate Name & DOB with Row #${prevIdx + 1}`;
-            break;
+          const of = other.firstName.trim().toLowerCase();
+          const ol = other.lastName.trim().toLowerCase();
+          if (f && l && row.dob && other.dob === row.dob) {
+            if (of === f && ol === l) {
+              duplicateWarning = `Duplicate Name & DOB with Row #${prevIdx + 1}`;
+              break;
+            }
+            if (of === l && ol === f) {
+              duplicateWarning = `Swapped Name & Same DOB with Row #${prevIdx + 1}`;
+              break;
+            }
           }
         }
       }
 
-      return { touched: true, errors, duplicateWarning };
+      // Check possible sibling/twin relations (when not flagged as duplicate)
+      let siblingNote: string | null = null;
+      if (!duplicateWarning) {
+        const dbSiblings = findPossibleSiblings(
+          {
+            firstName: row.firstName,
+            middleName: row.middleName,
+            noMiddleName: row.noMiddleName,
+            lastName: row.lastName,
+            dob: row.dob,
+            childPsn: row.childPsn,
+            parentFirstName: row.parentFirstName,
+            parentLastName: row.parentLastName,
+          },
+          allChildren,
+          allCenters
+        );
+        if (dbSiblings.length > 0) {
+          const s = dbSiblings[0];
+          siblingNote = `${siblingReasonLabel(s.matchReason)}: ${s.existingChild.firstName} ${s.existingChild.lastName} (${s.centerName})`;
+        } else {
+          const f = row.firstName.trim().toLowerCase();
+          const l = row.lastName.trim().toLowerCase();
+          const m = row.noMiddleName ? '' : row.middleName.trim().toLowerCase();
+          const pf = row.parentFirstName.trim().toLowerCase();
+          const pl = row.parentLastName.trim().toLowerCase();
+          for (let prevIdx = 0; prevIdx < idx; prevIdx++) {
+            const other = rows[prevIdx];
+            const of = other.firstName.trim().toLowerCase();
+            const ol = other.lastName.trim().toLowerCase();
+            const om = other.noMiddleName ? '' : other.middleName.trim().toLowerCase();
+            const opf = other.parentFirstName.trim().toLowerCase();
+            const opl = other.parentLastName.trim().toLowerCase();
+            if (f && of && f !== of && l && l === ol && row.dob && row.dob === other.dob) {
+              siblingNote = `Possible Twin with Row #${prevIdx + 1}`;
+              break;
+            }
+            if (pf && pl && pf === opf && pl === opl) {
+              siblingNote = `Possible Sibling of Row #${prevIdx + 1} (Same Parent)`;
+              break;
+            }
+            if (f && of && f !== of && l && l === ol && m.length >= 2 && m === om) {
+              siblingNote = `Possible Sibling of Row #${prevIdx + 1} (Same Middle & Surname)`;
+              break;
+            }
+          }
+        }
+      }
+
+      return { touched: true, errors, duplicateWarning, siblingNote };
     });
   }, [rows, allChildren, allCenters]);
 
@@ -507,7 +571,7 @@ export const FastBatchEncodingView: React.FC<FastBatchEncodingViewProps> = ({
                         value={row.dob}
                         onChange={(iso) => updateRow(idx, 'dob', iso)}
                         onKeyDown={(e) => handleKeyDown(e, idx, 5)}
-                        placeholder="January 15, 2022"
+                        placeholder="4 → April 15, 2022"
                         ariaLabel={`Row ${idx + 1} Date of Birth in words`}
                       />
                     </td>
@@ -575,10 +639,21 @@ export const FastBatchEncodingView: React.FC<FastBatchEncodingViewProps> = ({
                           {ev.errors[0]}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 font-semibold text-[#6B9E2E] dark:text-[#A8D96B]">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Ready to save
-                        </span>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#6B9E2E] dark:text-[#A8D96B]">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            Ready to save
+                          </span>
+                          {ev.siblingNote && (
+                            <span
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#084C4C] dark:text-[#8BE6E4]"
+                              title={ev.siblingNote}
+                            >
+                              <Users className="w-3 h-3 shrink-0" />
+                              <span className="truncate max-w-[150px]">{ev.siblingNote}</span>
+                            </span>
+                          )}
+                        </div>
                       )}
                     </td>
 
