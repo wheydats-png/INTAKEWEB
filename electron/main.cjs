@@ -1,10 +1,21 @@
 const fs = require('fs');
 const path = require('path');
-const { app, BrowserWindow, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, net, session, shell } = require('electron');
 const db = require('./sqlite-db.cjs');
 
 let mainWindow = null;
-const DEFAULT_UPDATE_FEED_URL = 'https://api.github.com/repos/wheydats-png/INTAKEWEB/releases/latest';
+const GITHUB_REPO = 'wheydats-png/INTAKEWEB';
+const DEFAULT_UPDATE_FEED_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
+const FALLBACK_RELEASES_LIST_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=1`;
+const FALLBACK_WEB_LATEST_URL = `https://github.com/${GITHUB_REPO}/releases/latest`;
+
+// Uses Electron's Chromium network stack (respects Windows system proxy, VPN & OS root certs)
+function desktopFetch(url, options = {}) {
+  if (net && typeof net.fetch === 'function') {
+    return net.fetch(url, options);
+  }
+  return fetch(url, options);
+}
 
 function isSafeHttpsUrl(rawUrl) {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
@@ -178,7 +189,7 @@ app.whenReady().then(() => {
     return db.saveVaultMeta(meta);
   });
 
-  // Safe HTTPS-only System Update Checker (uses permanently embedded official update feed)
+  // Safe HTTPS-only System Update Checker (uses Chromium net.fetch + zero-rate-limit GitHub redirect fallback)
   ipcMain.handle('bnis:checkForUpdates', async () => {
     const currentVersion = app.getVersion();
     const checkedAt = new Date().toISOString();
@@ -193,12 +204,64 @@ app.whenReady().then(() => {
       };
     }
 
+    const buildResultFromRelease = (latestVersion, releaseNotes, downloadUrl, publishedAt) => {
+      if (latestVersion && compareSemver(currentVersion, latestVersion) > 0) {
+        return {
+          status: 'update-available',
+          currentVersion,
+          latestVersion,
+          releaseNotes: releaseNotes || 'Includes latest DSWD XII form improvements and security updates.',
+          downloadUrl,
+          publishedAt,
+          message: `Version v${latestVersion} is available (installed: v${currentVersion})! Your %APPDATA%\\BNISIntake database will remain 100% intact during upgrade.`,
+          checkedAt,
+        };
+      }
+      return {
+        status: 'up-to-date',
+        currentVersion,
+        latestVersion: latestVersion || currentVersion,
+        message: `BNIS Intake Desktop v${currentVersion} is already up to date (latest official release: v${latestVersion || currentVersion}).`,
+        checkedAt,
+      };
+    };
+
+    // Fallback when api.github.com is rate-limited (HTTP 403/429 on shared office Wi-Fi) or unreachable
+    const tryWebRedirectFallback = async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      try {
+        const resp = await desktopFetch(FALLBACK_WEB_LATEST_URL, {
+          headers: { 'User-Agent': `BNIS-Intake-DSWD12/${currentVersion}` },
+          redirect: 'follow',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        const finalUrl = String(resp.url || '');
+        const tagMatch = finalUrl.match(/\/releases\/tag\/(v?\d+\.\d+\.\d+[^/?#]*)/i);
+        if (!tagMatch) return null;
+        const rawTag = tagMatch[1];
+        const latestVersion = rawTag.replace(/^v/i, '');
+        const downloadUrl = `https://github.com/${GITHUB_REPO}/releases/download/${rawTag}/BNIS-Intake-DSWD12-CY2026-Setup-${latestVersion}.exe`;
+        return buildResultFromRelease(
+          latestVersion,
+          'Official BNIS Intake Windows Installer release from DSWD XII release channel.',
+          isSafeHttpsUrl(downloadUrl) ? downloadUrl : undefined,
+          undefined
+        );
+      } catch {
+        clearTimeout(timer);
+        return null;
+      }
+    };
+
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 15000);
-      const response = await fetch(effectiveUrl, {
+      const response = await desktopFetch(effectiveUrl, {
         headers: {
-          Accept: 'application/json',
+          Accept: 'application/vnd.github+json',
           'User-Agent': `BNIS-Intake-DSWD12/${currentVersion}`,
         },
         cache: 'no-store',
@@ -206,16 +269,28 @@ app.whenReady().then(() => {
       });
       clearTimeout(timer);
 
-      if (!response.ok) {
-        if (response.status === 404 && effectiveUrl.includes('api.github.com/repos/')) {
-          return {
-            status: 'up-to-date',
-            currentVersion,
-            latestVersion: currentVersion,
-            message: `BNIS Intake v${currentVersion} is up to date. No newer release is published yet.`,
-            checkedAt,
-          };
+      let data = null;
+
+      if (response.ok) {
+        data = await response.json();
+      } else if (response.status === 404) {
+        const listResp = await desktopFetch(FALLBACK_RELEASES_LIST_URL, {
+          headers: {
+            Accept: 'application/vnd.github+json',
+            'User-Agent': `BNIS-Intake-DSWD12/${currentVersion}`,
+          },
+          cache: 'no-store',
+        });
+        if (listResp.ok) {
+          const list = await listResp.json();
+          if (Array.isArray(list) && list.length > 0) {
+            data = list[0];
+          }
         }
+      } else {
+        // Rate limited (403/429) or transient 5xx -> use zero-rate-limit web redirect fallback
+        const fallbackRes = await tryWebRedirectFallback();
+        if (fallbackRes) return fallbackRes;
         return {
           status: 'error',
           currentVersion,
@@ -224,7 +299,18 @@ app.whenReady().then(() => {
         };
       }
 
-      const data = await response.json();
+      if (!data) {
+        const fallbackRes = await tryWebRedirectFallback();
+        if (fallbackRes) return fallbackRes;
+        return {
+          status: 'up-to-date',
+          currentVersion,
+          latestVersion: currentVersion,
+          message: `BNIS Intake v${currentVersion} is up to date. No newer release is published yet.`,
+          checkedAt,
+        };
+      }
+
       const rawVersion = String(data.version || data.tag_name || '').trim();
       const latestVersion = rawVersion.replace(/^v/i, '');
       const releaseNotes = String(data.releaseNotes || data.body || '').slice(0, 800);
@@ -237,32 +323,19 @@ app.whenReady().then(() => {
         const setupAsset =
           data.assets.find((a) => typeof a.name === 'string' && /setup.*\.exe$/i.test(a.name)) ||
           data.assets.find((a) => typeof a.name === 'string' && /\.exe$/i.test(a.name));
-        if (setupAsset && typeof setupAsset.browser_download_url === 'string' && isSafeHttpsUrl(setupAsset.browser_download_url)) {
+        if (
+          setupAsset &&
+          typeof setupAsset.browser_download_url === 'string' &&
+          isSafeHttpsUrl(setupAsset.browser_download_url)
+        ) {
           downloadUrl = setupAsset.browser_download_url;
         }
       }
 
-      if (latestVersion && compareSemver(currentVersion, latestVersion) > 0) {
-        return {
-          status: 'update-available',
-          currentVersion,
-          latestVersion,
-          releaseNotes: releaseNotes || 'Includes latest DSWD XII form improvements and security updates.',
-          downloadUrl,
-          publishedAt,
-          message: `Version v${latestVersion} is available! Your %APPDATA%\\BNISIntake database will remain 100% intact during upgrade.`,
-          checkedAt,
-        };
-      }
-
-      return {
-        status: 'up-to-date',
-        currentVersion,
-        latestVersion: latestVersion || currentVersion,
-        message: `BNIS Intake Desktop v${currentVersion} is already up to date.`,
-        checkedAt,
-      };
+      return buildResultFromRelease(latestVersion, releaseNotes, downloadUrl, publishedAt);
     } catch {
+      const fallbackRes = await tryWebRedirectFallback();
+      if (fallbackRes) return fallbackRes;
       return {
         status: 'error',
         currentVersion,
@@ -290,7 +363,7 @@ app.whenReady().then(() => {
         return { ok: false, message: 'Blocked unsafe update file path.' };
       }
 
-      const resp = await fetch(downloadUrl, {
+      const resp = await desktopFetch(downloadUrl, {
         headers: { 'User-Agent': `BNIS-Intake-DSWD12/${app.getVersion()}` },
         redirect: 'follow',
       });

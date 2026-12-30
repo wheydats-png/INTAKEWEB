@@ -192,28 +192,42 @@ export default function App() {
     };
   }, []);
 
-  // Silent Auto-Check for GitHub Updates on Startup (throttled once every 6 hours when online)
+  // Reliable Silent Auto-Check for Official Updates on Startup + When Reconnecting Online
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
   useEffect(() => {
-    if (loading || vaultLocked || startupUpdateCheckedRef.current) return;
-    startupUpdateCheckedRef.current = true;
+    if (loading || vaultLocked) return;
 
-    const SIX_HOURS_MS = 6 * 3600 * 1000;
-    const lastCheck = settings.lastUpdateCheckAt ? Date.parse(settings.lastUpdateCheckAt) : 0;
-    const isDue = !lastCheck || Number.isNaN(lastCheck) || Date.now() - lastCheck > SIX_HOURS_MS;
-    if (!isDue || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
-
-    const timer = setTimeout(() => {
+    const runSilentCheck = () => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-      void checkForSystemUpdates(settings.updateFeedUrl).then((result) => {
+      void checkForSystemUpdates().then((result) => {
         setUpdateState(result);
-        const nextSettings: AppSettings = { ...settings, lastUpdateCheckAt: result.checkedAt };
+        const latestSettings = settingsRef.current;
+        const nextSettings: AppSettings = { ...latestSettings, lastUpdateCheckAt: result.checkedAt };
         setSettings(nextSettings);
         void storageAdapter.saveSettings(nextSettings);
       });
-    }, 3000);
+    };
 
-    return () => clearTimeout(timer);
-  }, [loading, vaultLocked, settings]);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (!startupUpdateCheckedRef.current) {
+      timer = setTimeout(() => {
+        startupUpdateCheckedRef.current = true;
+        runSilentCheck();
+      }, 1500);
+    }
+
+    const handleOnline = () => {
+      runSilentCheck();
+    };
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [loading, vaultLocked]);
 
   // Sync Tailwind v4 .dark class on <html>
   useEffect(() => {
@@ -934,8 +948,11 @@ export default function App() {
             </h1>
             <button
               type="button"
-              onClick={() => setView('BACKUP')}
-              title={`BNIS Intake Version ${appVersion} — Click to check for system updates`}
+              onClick={() => {
+                setView('BACKUP');
+                void handleCheckForUpdates();
+              }}
+              title={`BNIS Intake Version ${appVersion} — Click to check for system updates now`}
               className={`hidden sm:inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-mono-num font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 hasPendingUpdate
                   ? 'border-[#6B9E2E] bg-[#E1F3C6] text-[#1F3806] dark:bg-[#243812] dark:text-[#E1F3C6]'
@@ -943,7 +960,11 @@ export default function App() {
               }`}
             >
               <span>v{appVersion}</span>
-              {hasPendingUpdate && <span className="font-sans text-[10px]">· Update</span>}
+              {checkingUpdate ? (
+                <span className="font-sans text-[10px]">· Checking…</span>
+              ) : hasPendingUpdate ? (
+                <span className="font-sans text-[10px]">· Update Ready</span>
+              ) : null}
             </button>
           </div>
 
@@ -978,6 +999,31 @@ export default function App() {
             )}
           </div>
         </header>
+
+        {/* Live Software Update Available Banner */}
+        {hasPendingUpdate && view !== 'BACKUP' && (
+          <div className="no-print px-4 sm:px-6 py-2.5 border-b border-[#6B9E2E]/40 bg-[#E1F3C6]/75 dark:bg-[#243812] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs text-[#1F3806] dark:text-[#E1F3C6]">
+              <Download className="w-4 h-4 shrink-0" />
+              <span>
+                <strong>
+                  {updateState?.status === 'pwa-ready'
+                    ? 'New BNIS Intake Build Ready:'
+                    : `Update Available (v${updateState?.latestVersion}):`}
+                </strong>{' '}
+                Upgrade in-place safely — all encrypted centers, children, and feeding records stay intact.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setView('BACKUP')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#6B9E2E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#5A8726] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Open &amp; Update Now
+            </button>
+          </div>
+        )}
 
         {/* Automatic 7-Day Backup Reminder Strip */}
         {showBackupReminder && (

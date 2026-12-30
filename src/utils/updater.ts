@@ -1,9 +1,11 @@
 import { SystemUpdateCheckResult } from '../types/bnis';
 import { validateSafeHttpsUpdateUrl } from './security';
 
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.3.1';
 export const DEFAULT_UPDATE_FEED_URL =
   'https://api.github.com/repos/wheydats-png/INTAKEWEB/releases/latest';
+const FALLBACK_RELEASES_LIST_URL =
+  'https://api.github.com/repos/wheydats-png/INTAKEWEB/releases?per_page=1';
 
 /**
  * Compares two SemVer strings (e.g., "1.1.0" vs "1.2.0").
@@ -27,11 +29,11 @@ export function compareSemver(current: string, candidate: string): number {
 
 /**
  * Unified "Check for System Updates" engine supporting:
- * 1) Windows Desktop (.exe) via secure Electron IPC (checks configured GitHub Releases / DSWD manifest URL)
- * 2) Installable Offline PWA via Service Worker update check + optional manifest check
+ * 1) Windows Desktop (.exe) via secure Electron IPC (uses Chromium net.fetch + zero-rate-limit redirect fallback)
+ * 2) Installable Offline PWA via Service Worker update check + GitHub Releases check
  * Guarantees zero data loss (%APPDATA%\BNISIntake\ and IndexedDB are never wiped).
  */
-export async function checkForSystemUpdates(updateFeedUrl: string): Promise<SystemUpdateCheckResult> {
+export async function checkForSystemUpdates(_updateFeedUrl?: string): Promise<SystemUpdateCheckResult> {
   const checkedAt = new Date().toISOString();
   const isDesktop = typeof window !== 'undefined' && Boolean(window.bnisDesktop?.isElectron);
 
@@ -101,20 +103,35 @@ export async function checkForSystemUpdates(updateFeedUrl: string): Promise<Syst
     };
   }
 
-  // 3. Optional HTTPS release manifest / GitHub Releases API check
+  // 3. Official GitHub Releases API check (with fallback to /releases?per_page=1)
   if (cleanUrl) {
     try {
-      const resp = await fetch(cleanUrl, {
-        headers: { Accept: 'application/json' },
+      let resp = await fetch(cleanUrl, {
+        headers: { Accept: 'application/vnd.github+json' },
         cache: 'no-store',
       });
-      if (!resp.ok) {
-        if (resp.status === 404 && cleanUrl.includes('api.github.com/repos/')) {
+
+      let data: Record<string, unknown> | null = null;
+
+      if (resp.status === 404) {
+        const listResp = await fetch(FALLBACK_RELEASES_LIST_URL, {
+          headers: { Accept: 'application/vnd.github+json' },
+          cache: 'no-store',
+        });
+        if (listResp.ok) {
+          const list = (await listResp.json()) as unknown;
+          if (Array.isArray(list) && list.length > 0 && typeof list[0] === 'object' && list[0] !== null) {
+            data = list[0] as Record<string, unknown>;
+          }
+        }
+      } else if (resp.ok) {
+        data = (await resp.json()) as Record<string, unknown>;
+      } else {
+        if (resp.status === 403 || resp.status === 429) {
           return {
-            status: 'up-to-date',
+            status: 'error',
             currentVersion: APP_VERSION,
-            latestVersion: APP_VERSION,
-            message: `BNIS Intake v${APP_VERSION} is up to date. No newer release is published yet.`,
+            message: 'Update server temporarily rate-limited on this shared network. Please try again in a few minutes.',
             checkedAt,
           };
         }
@@ -125,22 +142,45 @@ export async function checkForSystemUpdates(updateFeedUrl: string): Promise<Syst
           checkedAt,
         };
       }
-      const data = (await resp.json()) as Record<string, unknown>;
+
+      if (!data) {
+        return {
+          status: 'up-to-date',
+          currentVersion: APP_VERSION,
+          latestVersion: APP_VERSION,
+          message: `BNIS Intake v${APP_VERSION} is up to date. No newer release is published yet.`,
+          checkedAt,
+        };
+      }
+
       const rawTag = String(data.version || data.tag_name || '').trim();
       const latestVersion = rawTag.replace(/^v/i, '');
       const notes = String(data.releaseNotes || data.body || '').slice(0, 600);
-      const publishedAt = typeof data.published_at === 'string' ? data.published_at : typeof data.publishedAt === 'string' ? data.publishedAt : undefined;
+      const publishedAt =
+        typeof data.published_at === 'string'
+          ? data.published_at
+          : typeof data.publishedAt === 'string'
+          ? data.publishedAt
+          : undefined;
 
       // Resolve Windows Setup .exe download URL from GitHub Releases assets or direct manifest field
       let downloadUrl: string | undefined;
       if (typeof data.downloadUrl === 'string' && validateSafeHttpsUpdateUrl(data.downloadUrl).valid) {
         downloadUrl = data.downloadUrl;
       } else if (Array.isArray(data.assets)) {
-        const exeAsset = (data.assets as Record<string, unknown>[]).find(
-          (a) => typeof a.name === 'string' && /setup.*\.exe$/i.test(a.name) && typeof a.browser_download_url === 'string'
-        ) || (data.assets as Record<string, unknown>[]).find(
-          (a) => typeof a.name === 'string' && /\.exe$/i.test(a.name) && typeof a.browser_download_url === 'string'
-        );
+        const exeAsset =
+          (data.assets as Record<string, unknown>[]).find(
+            (a) =>
+              typeof a.name === 'string' &&
+              /setup.*\.exe$/i.test(a.name) &&
+              typeof a.browser_download_url === 'string'
+          ) ||
+          (data.assets as Record<string, unknown>[]).find(
+            (a) =>
+              typeof a.name === 'string' &&
+              /\.exe$/i.test(a.name) &&
+              typeof a.browser_download_url === 'string'
+          );
         if (exeAsset && typeof exeAsset.browser_download_url === 'string') {
           downloadUrl = exeAsset.browser_download_url;
         }
@@ -154,7 +194,7 @@ export async function checkForSystemUpdates(updateFeedUrl: string): Promise<Syst
           releaseNotes: notes || 'New features, form template improvements, and security updates.',
           downloadUrl,
           publishedAt,
-          message: `Version ${latestVersion} is available (you are on v${APP_VERSION}).`,
+          message: `Version v${latestVersion} is available (you are on v${APP_VERSION}).`,
           checkedAt,
         };
       }
@@ -163,7 +203,7 @@ export async function checkForSystemUpdates(updateFeedUrl: string): Promise<Syst
         status: 'up-to-date',
         currentVersion: APP_VERSION,
         latestVersion: latestVersion || APP_VERSION,
-        message: `BNIS Intake v${APP_VERSION} is up to date.`,
+        message: `BNIS Intake v${APP_VERSION} is up to date (latest official release: v${latestVersion || APP_VERSION}).`,
         checkedAt,
       };
     } catch {
