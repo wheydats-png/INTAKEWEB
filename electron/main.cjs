@@ -1,7 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
-const { app, BrowserWindow, ipcMain, session } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell } = require('electron');
 const db = require('./sqlite-db.cjs');
 
 let mainWindow = null;
@@ -179,30 +178,30 @@ app.whenReady().then(() => {
     return db.saveVaultMeta(meta);
   });
 
-  // Safe HTTPS-only System Update Checker (defaults to built-in GitHub Releases feed)
-  ipcMain.handle('bnis:checkForUpdates', async (_e, feedUrl) => {
+  // Safe HTTPS-only System Update Checker (uses permanently embedded official update feed)
+  ipcMain.handle('bnis:checkForUpdates', async () => {
     const currentVersion = app.getVersion();
     const checkedAt = new Date().toISOString();
-    const effectiveUrl =
-      typeof feedUrl === 'string' && feedUrl.trim() ? feedUrl.trim() : DEFAULT_UPDATE_FEED_URL;
+    const effectiveUrl = DEFAULT_UPDATE_FEED_URL;
 
     if (!isSafeHttpsUrl(effectiveUrl)) {
       return {
         status: 'error',
         currentVersion,
-        message: 'Update Feed URL must be a public HTTPS URL.',
+        message: 'Official update service configuration error.',
         checkedAt,
       };
     }
 
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
+      const timer = setTimeout(() => controller.abort(), 15000);
       const response = await fetch(effectiveUrl, {
         headers: {
           Accept: 'application/json',
           'User-Agent': `BNIS-Intake-DSWD12/${currentVersion}`,
         },
+        cache: 'no-store',
         signal: controller.signal,
       });
       clearTimeout(timer);
@@ -267,23 +266,25 @@ app.whenReady().then(() => {
       return {
         status: 'error',
         currentVersion,
-        message: 'Could not connect to the update server. Check internet access or your Release Feed URL.',
+        message: 'Could not connect to the official update server. Please check your internet connection and try again.',
         checkedAt,
       };
     }
   });
 
-  // Downloads the verified Setup .exe into an isolated temp folder and launches an in-place upgrade
-  // (never touches %APPDATA%\BNISIntake\bnis-intake.db)
+  // Downloads the verified Setup .exe into an isolated temp folder via streaming and launches an in-place upgrade
+  // using shell.openPath (ShellExecuteExW) so Windows UAC elevation works reliably.
+  // Never touches %APPDATA%\BNISIntake\bnis-intake.db.
   ipcMain.handle('bnis:downloadAndInstallUpdate', async (_e, downloadUrl) => {
     if (!isSafeHttpsUrl(downloadUrl) || !/\.exe(\?.*)?$/i.test(downloadUrl)) {
       return { ok: false, message: 'Invalid or non-HTTPS Windows installer (.exe) download URL.' };
     }
 
+    let targetFile = '';
     try {
       const updateDir = path.resolve(app.getPath('temp'), 'BNISIntakeUpdate');
       fs.mkdirSync(updateDir, { recursive: true });
-      const targetFile = path.resolve(updateDir, `BNIS-Intake-Update-${Date.now()}.exe`);
+      targetFile = path.resolve(updateDir, `BNIS-Intake-Update-${Date.now()}.exe`);
       // Strict path confinement check
       if (!targetFile.startsWith(updateDir + path.sep)) {
         return { ok: false, message: 'Blocked unsafe update file path.' };
@@ -291,35 +292,83 @@ app.whenReady().then(() => {
 
       const resp = await fetch(downloadUrl, {
         headers: { 'User-Agent': `BNIS-Intake-DSWD12/${app.getVersion()}` },
+        redirect: 'follow',
       });
-      if (!resp.ok) {
+      if (!resp.ok || !resp.body) {
         return { ok: false, message: `Failed to download update installer (HTTP ${resp.status}).` };
       }
 
-      const arrayBuf = await resp.arrayBuffer();
-      const buf = Buffer.from(arrayBuf);
-      // Verify Windows PE executable header ("MZ") and minimum size
-      if (buf.length < 1024 * 100 || buf[0] !== 0x4d || buf[1] !== 0x5a) {
-        return { ok: false, message: 'Downloaded file is not a valid Windows executable (.exe).' };
+      // Stream directly to disk to avoid loading 115+ MB into RAM
+      const writer = fs.createWriteStream(targetFile);
+      const reader = resp.body.getReader();
+      let totalBytes = 0;
+      let headerVerified = false;
+      let headerPrefix = Buffer.alloc(0);
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const chunk = Buffer.from(value);
+          totalBytes += chunk.length;
+
+          if (!headerVerified) {
+            headerPrefix = Buffer.concat([headerPrefix, chunk]);
+            if (headerPrefix.length >= 2) {
+              // Verify Windows PE executable header ("MZ")
+              if (headerPrefix[0] !== 0x4d || headerPrefix[1] !== 0x5a) {
+                throw new Error('INVALID_PE_HEADER');
+              }
+              headerVerified = true;
+            }
+          }
+
+          if (!writer.write(chunk)) {
+            await new Promise((resolve) => writer.once('drain', resolve));
+          }
+        }
+      } finally {
+        await new Promise((resolve, reject) => {
+          writer.on('error', reject);
+          writer.end(resolve);
+        });
       }
 
-      fs.writeFileSync(targetFile, buf);
+      if (!headerVerified || totalBytes < 1024 * 100) {
+        try {
+          fs.unlinkSync(targetFile);
+        } catch {
+          // ignore cleanup error
+        }
+        return { ok: false, message: 'Downloaded file is incomplete or not a valid Windows installer (.exe).' };
+      }
 
-      // Launch installer detached without shell interpolation so user upgrades in-place seamlessly
-      const child = spawn(targetFile, [], {
-        detached: true,
-        stdio: 'ignore',
-        shell: false,
-      });
-      child.unref();
+      // Launch installer via shell.openPath so Windows UAC elevation prompts properly
+      const openErr = await shell.openPath(targetFile);
+      if (openErr) {
+        return {
+          ok: false,
+          message: `Downloaded installer saved, but Windows blocked auto-launch (${openErr}).`,
+        };
+      }
 
-      setTimeout(() => app.quit(), 800);
+      setTimeout(() => app.quit(), 1200);
       return {
         ok: true,
-        message: 'Update installer launched. Closing BNIS Intake so the in-place upgrade can complete safely (your database is preserved).',
+        message: 'Update installer launched. Closing BNIS Intake so the in-place upgrade can complete safely (your encrypted database is preserved).',
       };
-    } catch {
-      return { ok: false, message: 'Could not download or launch the update installer.' };
+    } catch (err) {
+      if (targetFile && fs.existsSync(targetFile)) {
+        try {
+          fs.unlinkSync(targetFile);
+        } catch {
+          // ignore cleanup error
+        }
+      }
+      if (err && err.message === 'INVALID_PE_HEADER') {
+        return { ok: false, message: 'Downloaded file is not a valid Windows executable (.exe).' };
+      }
+      return { ok: false, message: 'Could not download or launch the update installer. Check your internet connection and try again.' };
     }
   });
 

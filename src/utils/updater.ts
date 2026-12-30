@@ -1,7 +1,7 @@
 import { SystemUpdateCheckResult } from '../types/bnis';
 import { validateSafeHttpsUpdateUrl } from './security';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.3.0';
 export const DEFAULT_UPDATE_FEED_URL =
   'https://api.github.com/repos/wheydats-png/INTAKEWEB/releases/latest';
 
@@ -44,14 +44,14 @@ export async function checkForSystemUpdates(updateFeedUrl: string): Promise<Syst
     };
   }
 
-  // Always fall back to the built-in official GitHub Releases feed if left blank
-  const targetUrl = (updateFeedUrl || '').trim() || DEFAULT_UPDATE_FEED_URL;
+  // Always use the permanently embedded official update feed URL
+  const targetUrl = DEFAULT_UPDATE_FEED_URL;
   const urlCheck = validateSafeHttpsUpdateUrl(targetUrl);
   if (!urlCheck.valid) {
     return {
       status: 'error',
       currentVersion: APP_VERSION,
-      message: urlCheck.error || 'Invalid Update URL.',
+      message: urlCheck.error || 'Official update service configuration error.',
       checkedAt,
     };
   }

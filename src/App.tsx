@@ -295,11 +295,10 @@ export default function App() {
     await storageAdapter.saveSettings(next);
   };
 
-  const handleCheckForUpdates = async (customUrl?: string) => {
+  const handleCheckForUpdates = async () => {
     setCheckingUpdate(true);
     try {
-      const feedUrl = customUrl !== undefined ? customUrl : settings.updateFeedUrl;
-      const result = await checkForSystemUpdates(feedUrl);
+      const result = await checkForSystemUpdates('');
       setUpdateState(result);
       await handleUpdateSettings({ lastUpdateCheckAt: result.checkedAt });
       if (result.status === 'update-available') {
@@ -310,6 +309,8 @@ export default function App() {
         notify(`BNIS Intake v${result.currentVersion} is up to date.`);
       } else if (result.status === 'offline') {
         notify('Offline: connect briefly to check for system updates.');
+      } else if (result.status === 'error') {
+        notify(result.message);
       }
     } finally {
       setCheckingUpdate(false);
