@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Calendar,
   Check,
   CheckCheck,
   Download,
@@ -21,6 +20,7 @@ import {
   todayIsoDate,
 } from '../utils/formatters';
 import { generateAttendancePdf } from '../utils/pdfStudio';
+import { DswdDateInput } from './DswdDateInput';
 
 interface FeedingAttendanceViewProps {
   center: Center;
@@ -207,9 +207,9 @@ export const FeedingAttendanceView: React.FC<FeedingAttendanceViewProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Top Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <button
             type="button"
@@ -220,19 +220,19 @@ export const FeedingAttendanceView: React.FC<FeedingAttendanceViewProps> = ({
             Back to {center.facilityName} Roster
           </button>
           <h1 className="text-xl font-bold text-[#141923] dark:text-[#F4F7FC] tracking-tight">
-            120-Day Daily Feeding Attendance & Meal Tracker
+            120-Day Daily Feeding Attendance &amp; Meal Tracker
           </h1>
-          <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5]">
+          <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-0.5">
             {center.facilityName} · Brgy. {center.locationBarangay}, {center.cityMunicipality} · {center.cycleYear}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <select
             value={monthFilter}
             onChange={(e) => setMonthFilter(e.target.value)}
             aria-label="Filter PDF month"
-            className="h-9 px-2.5 rounded-lg bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] text-xs font-medium text-[#141923] dark:text-[#F4F7FC]"
+            className="h-9 px-3 rounded-lg bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] text-xs font-medium text-[#141923] dark:text-[#F4F7FC]"
           >
             <option value="ALL">PDF: Full 120-Day Cycle</option>
             {availableMonths.map((m) => (
@@ -246,7 +246,7 @@ export const FeedingAttendanceView: React.FC<FeedingAttendanceViewProps> = ({
             type="button"
             disabled={pdfBusy}
             onClick={handlePrintPdf}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#2962B2] hover:bg-[#1E4F94] text-white disabled:opacity-50 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-[#2962B2] hover:bg-[#1E4F94] text-white disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
           >
             <FileText className="w-4 h-4" />
             {pdfBusy ? 'Building PDF…' : 'Print Attendance Summary PDF'}
@@ -255,12 +255,15 @@ export const FeedingAttendanceView: React.FC<FeedingAttendanceViewProps> = ({
       </div>
 
       {/* 120-Day Progress Bar Strip */}
-      <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+      <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
           <div className="flex items-center gap-2">
             <Utensils className="w-4 h-4 text-[#6B9E2E] dark:text-[#A8D96B]" />
             <span className="text-sm font-bold text-[#141923] dark:text-[#F4F7FC]">
-              Feeding Cycle Progress: <span className="font-mono-num text-[#6B9E2E] dark:text-[#A8D96B]">Day {totalDaysLogged} / 120</span>
+              Feeding Cycle Progress:{' '}
+              <span className="font-mono-num text-[#6B9E2E] dark:text-[#A8D96B]">
+                Day {totalDaysLogged} / 120
+              </span>
             </span>
           </div>
           <div className="text-xs text-[#4B5669] dark:text-[#A3B0C5] font-mono-num">
@@ -276,31 +279,31 @@ export const FeedingAttendanceView: React.FC<FeedingAttendanceViewProps> = ({
       </div>
 
       {/* Daily Roll Call Controls */}
-      <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-4 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-          <div className="md:col-span-3">
-            <label className="block text-xs font-semibold text-[#4B5669] dark:text-[#A3B0C5] mb-1">
-              Feeding Date
+      <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-5 sm:p-6 space-y-5">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+          <div className="md:col-span-4">
+            <label className="block text-xs font-semibold text-[#4B5669] dark:text-[#A3B0C5] mb-1.5">
+              Feeding Date (MMMM/DD/YYYY)
             </label>
-            <div className="relative">
-              <Calendar className="w-4 h-4 text-[#4B5669] absolute left-3 top-2.5 pointer-events-none" />
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="w-full h-9 pl-9 pr-3 rounded-lg bg-[#F6F9FD] dark:bg-[#141A24] border border-[#CBD5E4] dark:border-[#2D394D] text-sm font-mono-num text-[#141923] dark:text-[#F4F7FC]"
-              />
-            </div>
+            <DswdDateInput
+              value={selectedDate}
+              onChange={(iso) => {
+                if (iso) setSelectedDate(iso);
+              }}
+              placeholder="MMMM/DD/YYYY"
+              allowClear={false}
+              ariaLabel="Feeding Date"
+            />
           </div>
 
           <div className="md:col-span-3">
-            <label className="block text-xs font-semibold text-[#4B5669] dark:text-[#A3B0C5] mb-1">
+            <label className="block text-xs font-semibold text-[#4B5669] dark:text-[#A3B0C5] mb-1.5">
               Meal Served Today
             </label>
             <select
               value={mealType}
               onChange={(e) => setMealType(e.target.value)}
-              className="w-full h-9 px-3 rounded-lg bg-[#F6F9FD] dark:bg-[#141A24] border border-[#CBD5E4] dark:border-[#2D394D] text-sm text-[#141923] dark:text-[#F4F7FC]"
+              className="w-full h-[38px] px-3 rounded-lg bg-white dark:bg-[#11161F] border border-[#CBD5E4] dark:border-[#2D394D] text-sm text-[#141923] dark:text-[#F4F7FC]"
             >
               {MEAL_OPTIONS.map((opt) => (
                 <option key={opt} value={opt}>
@@ -310,8 +313,8 @@ export const FeedingAttendanceView: React.FC<FeedingAttendanceViewProps> = ({
             </select>
           </div>
 
-          <div className="md:col-span-4">
-            <label className="block text-xs font-semibold text-[#4B5669] dark:text-[#A3B0C5] mb-1">
+          <div className="md:col-span-3">
+            <label className="block text-xs font-semibold text-[#4B5669] dark:text-[#A3B0C5] mb-1.5">
               Menu / Daily Notes (Optional)
             </label>
             <input
@@ -319,7 +322,7 @@ export const FeedingAttendanceView: React.FC<FeedingAttendanceViewProps> = ({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="e.g., Arroz Caldo with Egg & Fresh Milk"
-              className="w-full h-9 px-3 rounded-lg bg-[#F6F9FD] dark:bg-[#141A24] border border-[#CBD5E4] dark:border-[#2D394D] text-sm text-[#141923] dark:text-[#F4F7FC]"
+              className="w-full h-[38px] px-3 rounded-lg bg-white dark:bg-[#11161F] border border-[#CBD5E4] dark:border-[#2D394D] text-sm text-[#141923] dark:text-[#F4F7FC]"
             />
           </div>
 
@@ -328,7 +331,7 @@ export const FeedingAttendanceView: React.FC<FeedingAttendanceViewProps> = ({
               type="button"
               disabled={saving}
               onClick={handleSaveNotesAndMeal}
-              className="w-full h-9 px-3 rounded-lg text-xs font-semibold bg-[#6B9E2E] hover:bg-[#588324] text-white transition-colors cursor-pointer"
+              className="w-full h-[38px] px-3 rounded-lg text-xs font-semibold bg-[#6B9E2E] hover:bg-[#588324] text-white transition-colors whitespace-nowrap cursor-pointer"
             >
               {saving ? 'Saving…' : 'Save Day Log'}
             </button>

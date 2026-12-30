@@ -19,6 +19,7 @@ import {
 } from '../utils/formatters';
 import { generateOfficialPdf } from '../utils/pdfStudio';
 import { evaluateChildWho, formatZScore } from '../utils/whoGrowth';
+import { DswdDateInput } from './DswdDateInput';
 
 interface NutritionRecoveryViewProps {
   center: Center;
@@ -222,9 +223,9 @@ export const NutritionRecoveryView: React.FC<NutritionRecoveryViewProps> = ({
       </div>
 
       {/* Top Charts Grid (Offline Inline SVG Charts — Single Flat Elevation) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         {/* Left Chart: WHO Classification Shift (Baseline -> 90d -> 180d) */}
-        <div className="xl:col-span-7 bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-5">
+        <div className="xl:col-span-7 bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-6">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
               <h2 className="text-sm font-bold text-[#141923] dark:text-[#F4F7FC] flex items-center gap-2">
@@ -366,7 +367,7 @@ export const NutritionRecoveryView: React.FC<NutritionRecoveryViewProps> = ({
         </div>
 
         {/* Right Card: Weight & Height Gain + Recovery Rate Summary */}
-        <div className="xl:col-span-5 bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-5 flex flex-col justify-between">
+        <div className="xl:col-span-5 bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-6 flex flex-col justify-between">
           <div>
             <h2 className="text-sm font-bold text-[#141923] dark:text-[#F4F7FC]">
               Growth Gain & Recovery Summary
@@ -500,7 +501,7 @@ export const NutritionRecoveryView: React.FC<NutritionRecoveryViewProps> = ({
 
                       <td className="py-3 px-3 text-xs">
                         {isEditing ? (
-                          <div className="space-y-2 min-w-[165px]">
+                          <div className="space-y-2 min-w-[185px]">
                             <select
                               value={draftStatus}
                               onChange={(e) => setDraftStatus(e.target.value as ReferralStatus)}
@@ -511,11 +512,12 @@ export const NutritionRecoveryView: React.FC<NutritionRecoveryViewProps> = ({
                               <option value="RECOVERED">Recovered / Normalized</option>
                               <option value="NONE">No Referral Logged</option>
                             </select>
-                            <input
-                              type="date"
+                            <DswdDateInput
+                              compact
                               value={draftDate}
-                              onChange={(e) => setDraftDate(e.target.value)}
-                              className="w-full h-8 px-2 rounded-lg bg-[#F6F9FD] dark:bg-[#141A24] border border-[#CBD5E4] dark:border-[#2D394D] text-xs font-mono-num text-[#141923] dark:text-[#F4F7FC]"
+                              onChange={setDraftDate}
+                              placeholder="MMMM/DD/YYYY"
+                              ariaLabel="Referral Date"
                             />
                           </div>
                         ) : (

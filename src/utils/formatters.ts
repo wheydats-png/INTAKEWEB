@@ -9,7 +9,7 @@ import {
   ReferralStatus,
 } from '../types/bnis';
 
-const MONTH_NAMES_UPPER = [
+export const MONTH_NAMES_UPPER = [
   'JANUARY',
   'FEBRUARY',
   'MARCH',
@@ -23,6 +23,33 @@ const MONTH_NAMES_UPPER = [
   'NOVEMBER',
   'DECEMBER',
 ];
+
+const MONTH_ABBR_MAP: Record<string, number> = {
+  JAN: 1,
+  JANUARY: 1,
+  FEB: 2,
+  FEBRUARY: 2,
+  MAR: 3,
+  MARCH: 3,
+  APR: 4,
+  APRIL: 4,
+  MAY: 5,
+  JUN: 6,
+  JUNE: 6,
+  JUL: 7,
+  JULY: 7,
+  AUG: 8,
+  AUGUST: 8,
+  SEP: 9,
+  SEPT: 9,
+  SEPTEMBER: 9,
+  OCT: 10,
+  OCTOBER: 10,
+  NOV: 11,
+  NOVEMBER: 11,
+  DEC: 12,
+  DECEMBER: 12,
+};
 
 /**
  * Formats names strictly per DSWD BNIS Intake requirement:
@@ -98,6 +125,68 @@ export function formatDswdDate(isoDate: string | null | undefined): string {
   const day = parts[2].padStart(2, '0');
   if (monthIdx < 0 || monthIdx > 11 || isNaN(monthIdx)) return isoDate;
   return `${MONTH_NAMES_UPPER[monthIdx]}/${day}/${year}`;
+}
+
+/**
+ * Parses user-entered dates in MMMM/DD/YYYY (e.g., JANUARY/15/2026), MMM/DD/YYYY, MM/DD/YYYY,
+ * or ISO YYYY-MM-DD into a validated canonical ISO YYYY-MM-DD string.
+ * Returns '' for empty input, or null if invalid.
+ */
+export function parseDswdDateInput(raw: string): string | null {
+  const cleaned = raw.trim().toUpperCase();
+  if (!cleaned) return '';
+
+  let year = 0;
+  let month = 0;
+  let day = 0;
+
+  // 1. ISO YYYY-MM-DD
+  const isoMatch = cleaned.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (isoMatch) {
+    year = parseInt(isoMatch[1], 10);
+    month = parseInt(isoMatch[2], 10);
+    day = parseInt(isoMatch[3], 10);
+  } else {
+    // 2. MMMM/DD/YYYY, MMM/DD/YYYY, MMMM DD YYYY, or MM/DD/YYYY
+    const tokens = cleaned
+      .replace(/,/g, ' ')
+      .split(/[\/\-\s]+/)
+      .filter(Boolean);
+    if (tokens.length !== 3) return null;
+
+    const [t0, t1, t2] = tokens;
+    if (/^\d{1,2}$/.test(t0)) {
+      month = parseInt(t0, 10);
+    } else if (MONTH_ABBR_MAP[t0]) {
+      month = MONTH_ABBR_MAP[t0];
+    } else {
+      // Allow prefix matching for month names >= 3 chars (e.g. "DECE" -> DECEMBER)
+      const matchedIdx =
+        t0.length >= 3 ? MONTH_NAMES_UPPER.findIndex((m) => m.startsWith(t0)) : -1;
+      if (matchedIdx < 0) return null;
+      month = matchedIdx + 1;
+    }
+
+    if (!/^\d{1,2}$/.test(t1) || !/^\d{4}$/.test(t2)) return null;
+    day = parseInt(t1, 10);
+    year = parseInt(t2, 10);
+  }
+
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+
+  // Validate real calendar day (rejects Feb 30, Apr 31, etc.)
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 export function todayIsoDate(): string {

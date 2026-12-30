@@ -277,64 +277,65 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
       ) : (
         <>
           {/* 4-Column Flat KPI Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-4">
-              <p className="text-xs font-medium text-[#4B5669] dark:text-[#A3B0C5]">Covered Facilities</p>
-              <p className="text-2xl font-bold font-mono-num text-[#141923] dark:text-[#F4F7FC] mt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+            <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-6">
+              <p className="text-xs font-semibold text-[#4B5669] dark:text-[#A3B0C5]">Covered Facilities</p>
+              <p className="text-3xl font-bold font-mono-num text-[#141923] dark:text-[#F4F7FC] mt-2">
                 {filteredCenters.length}
               </p>
-              <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-1">
+              <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-2">
                 {filteredCenters.filter((c) => c.category === 'CDC').length} CDC ·{' '}
                 {filteredCenters.filter((c) => c.category === 'SNP').length} SNP
               </p>
             </div>
 
-            <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-4">
-              <p className="text-xs font-medium text-[#4B5669] dark:text-[#A3B0C5]">Active Beneficiaries</p>
-              <p className="text-2xl font-bold font-mono-num text-[#2962B2] dark:text-[#8FB8FF] mt-1">
+            <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-6">
+              <p className="text-xs font-semibold text-[#4B5669] dark:text-[#A3B0C5]">Active Beneficiaries</p>
+              <p className="text-3xl font-bold font-mono-num text-[#2962B2] dark:text-[#8FB8FF] mt-2">
                 {stats.activeCount}
               </p>
-              <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-1 font-mono-num">
+              <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-2 font-mono-num">
                 M: {stats.male} · F: {stats.female} · Drop Out: {stats.drop}
               </p>
             </div>
 
-            <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-4">
-              <p className="text-xs font-medium text-[#4B5669] dark:text-[#A3B0C5]">At-Risk & Recovery</p>
-              <div className="flex items-baseline gap-2 mt-1">
-                <p className="text-2xl font-bold font-mono-num text-[#D32F2F] dark:text-[#F87171]">
+            <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-6">
+              <p className="text-xs font-semibold text-[#4B5669] dark:text-[#A3B0C5]">At-Risk &amp; Recovery</p>
+              <div className="flex items-baseline gap-2.5 mt-2 flex-wrap">
+                <p className="text-3xl font-bold font-mono-num text-[#D32F2F] dark:text-[#F87171]">
                   {stats.atRiskLatest}
                 </p>
-                <span className="text-xs font-medium text-[#6B9E2E] dark:text-[#A8D96B] font-mono-num">
+                <span className="text-xs font-semibold text-[#6B9E2E] dark:text-[#A8D96B] font-mono-num">
                   {stats.baselineAtRisk > 0
                     ? `${stats.recovered}/${stats.baselineAtRisk} recovered (${stats.recoveryPct}%)`
                     : 'No baseline at-risk'}
                 </span>
               </div>
-              <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-1 font-mono-num">
+              <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-2 font-mono-num">
                 BNIS Portal Encoded: {stats.bnisEncoded}/{filteredChildren.length}
               </p>
             </div>
 
-            <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-4">
-              <p className="text-xs font-medium text-[#4B5669] dark:text-[#A3B0C5]">120-Day Feeding Progress</p>
-              <p className="text-2xl font-bold font-mono-num text-[#6B9E2E] dark:text-[#A8D96B] mt-1">
-                {stats.avgFeedingDays} <span className="text-sm font-normal text-[#4B5669] dark:text-[#A3B0C5]">/ 120 avg days</span>
+            <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-6">
+              <p className="text-xs font-semibold text-[#4B5669] dark:text-[#A3B0C5]">120-Day Feeding Progress</p>
+              <p className="text-3xl font-bold font-mono-num text-[#6B9E2E] dark:text-[#A8D96B] mt-2">
+                {stats.avgFeedingDays}{' '}
+                <span className="text-sm font-normal text-[#4B5669] dark:text-[#A3B0C5]">/ 120 avg days</span>
               </p>
-              <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-1 font-mono-num">
+              <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-2 font-mono-num">
                 {stats.totalMeals.toLocaleString()} total meals logged
               </p>
             </div>
           </div>
 
           {/* Export Toolbar + Cross-Center Duplicate Notice */}
-          <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 disabled={busyAction !== null || filteredCenters.length === 0}
                 onClick={() => handleGeneratePdf('preview')}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold bg-[#2962B2] hover:bg-[#1E4F94] text-white disabled:opacity-50 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold bg-[#2962B2] hover:bg-[#1E4F94] text-white disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Eye className="w-4 h-4" />
                 {busyAction === 'preview' ? 'Building PDF…' : 'Preview LGU Consolidated PDF'}
@@ -344,7 +345,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                 type="button"
                 disabled={busyAction !== null || filteredCenters.length === 0}
                 onClick={() => handleGeneratePdf('download')}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#222B3B] hover:bg-[#F2F5FA] dark:hover:bg-[#2D394D] text-[#141923] dark:text-[#F4F7FC] disabled:opacity-50 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#222B3B] hover:bg-[#F2F5FA] dark:hover:bg-[#2D394D] text-[#141923] dark:text-[#F4F7FC] disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <FileText className="w-4 h-4 text-[#2962B2] dark:text-[#8FB8FF]" />
                 {busyAction === 'download' ? 'Saving…' : 'Save PDF'}
@@ -354,7 +355,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                 type="button"
                 disabled={busyAction !== null || filteredCenters.length === 0}
                 onClick={handleExportExcel}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#222B3B] hover:bg-[#F2F5FA] dark:hover:bg-[#2D394D] text-[#141923] dark:text-[#F4F7FC] disabled:opacity-50 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#222B3B] hover:bg-[#F2F5FA] dark:hover:bg-[#2D394D] text-[#141923] dark:text-[#F4F7FC] disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <FileSpreadsheet className="w-4 h-4 text-[#6B9E2E] dark:text-[#A8D96B]" />
                 {busyAction === 'excel' ? 'Exporting…' : 'Export LGU Consolidated Excel (.xlsx)'}
@@ -365,7 +366,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowDuplicatesDrawer((prev) => !prev)}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#FEF2F2] dark:bg-[#3A1E22] text-[#D32F2F] dark:text-[#FCA5A5] border border-[#FECACA] dark:border-[#7F1D1D] cursor-pointer"
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#FEF2F2] dark:bg-[#3A1E22] text-[#D32F2F] dark:text-[#FCA5A5] border border-[#FECACA] dark:border-[#7F1D1D] whitespace-nowrap cursor-pointer"
               >
                 <AlertTriangle className="w-4 h-4" />
                 {crossCenterDuplicates.length} Cross-Center Duplicate{crossCenterDuplicates.length > 1 ? 's' : ''} Detected — Inspect
@@ -375,13 +376,13 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
 
           {/* Expandable Cross-Center Duplicate Audit Panel */}
           {showDuplicatesDrawer && crossCenterDuplicates.length > 0 && (
-            <div className="bg-white dark:bg-[#19202C] border border-[#FCA5A5] dark:border-[#7F1D1D] rounded-xl p-4 space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="bg-white dark:bg-[#19202C] border border-[#FCA5A5] dark:border-[#7F1D1D] rounded-xl p-6 space-y-4">
+              <div className="flex items-center justify-between gap-4">
                 <div>
                   <h3 className="text-sm font-bold text-[#D32F2F] dark:text-[#FCA5A5]">
-                    Cross-Center Duplicate Child & PhilSys PSN Matches ({crossCenterDuplicates.length})
+                    Cross-Center Duplicate Child &amp; PhilSys PSN Matches ({crossCenterDuplicates.length})
                   </h3>
-                  <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5]">
+                  <p className="text-xs text-[#4B5669] dark:text-[#A3B0C5] mt-0.5">
                     Review overlapping children encoded in more than one center or with duplicate PhilSys PSNs.
                   </p>
                 </div>
@@ -398,37 +399,37 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                 <table className="w-full text-xs text-left border-collapse">
                   <thead>
                     <tr className="border-b border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#A3B0C5]">
-                      <th className="py-2 pr-3 font-semibold">Match Type</th>
-                      <th className="py-2 pr-3 font-semibold">Record A</th>
-                      <th className="py-2 pr-3 font-semibold">Record B</th>
-                      <th className="py-2 font-semibold text-right">Action</th>
+                      <th className="py-2.5 pr-4 font-semibold">Match Type</th>
+                      <th className="py-2.5 pr-4 font-semibold">Record A</th>
+                      <th className="py-2.5 pr-4 font-semibold">Record B</th>
+                      <th className="py-2.5 font-semibold text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E4EAF3] dark:divide-[#242F42]">
                     {crossCenterDuplicates.map((pair) => (
                       <tr key={pair.id}>
-                        <td className="py-2.5 pr-3 font-semibold text-[#D32F2F] dark:text-[#FCA5A5]">
+                        <td className="py-3 pr-4 font-semibold text-[#D32F2F] dark:text-[#FCA5A5]">
                           {duplicateReasonLabel(pair.matchReason)}
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td className="py-3 pr-4">
                           <div className="font-semibold text-[#141923] dark:text-[#F4F7FC]">
                             {formatChildIntakeName(pair.childA)}
                           </div>
-                          <div className="text-[#4B5669] dark:text-[#A3B0C5] font-mono-num">
+                          <div className="text-[#4B5669] dark:text-[#A3B0C5] font-mono-num mt-0.5">
                             {pair.centerAName} · {pair.childA.childCode}
                             {pair.childA.childPsn ? ` · PSN: ${pair.childA.childPsn}` : ''}
                           </div>
                         </td>
-                        <td className="py-2.5 pr-3">
+                        <td className="py-3 pr-4">
                           <div className="font-semibold text-[#141923] dark:text-[#F4F7FC]">
                             {formatChildIntakeName(pair.childB)}
                           </div>
-                          <div className="text-[#4B5669] dark:text-[#A3B0C5] font-mono-num">
+                          <div className="text-[#4B5669] dark:text-[#A3B0C5] font-mono-num mt-0.5">
                             {pair.centerBName} · {pair.childB.childCode}
                             {pair.childB.childPsn ? ` · PSN: ${pair.childB.childPsn}` : ''}
                           </div>
                         </td>
-                        <td className="py-2.5 text-right whitespace-nowrap">
+                        <td className="py-3 text-right whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => onOpenCenter(pair.childA.centerId)}
@@ -447,7 +448,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
 
           {/* Center-by-Center Consolidation Table */}
           <div className="bg-white dark:bg-[#19202C] border border-[#CBD5E4] dark:border-[#2D394D] rounded-xl overflow-hidden">
-            <div className="px-4 py-3 border-b border-[#CBD5E4] dark:border-[#2D394D] flex items-center justify-between">
+            <div className="px-6 py-4 border-b border-[#CBD5E4] dark:border-[#2D394D] flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-[#141923] dark:text-[#F4F7FC]">
                 Center-by-Center Consolidation ({filteredCenters.length})
               </h2>

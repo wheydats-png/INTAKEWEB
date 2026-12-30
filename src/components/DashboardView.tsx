@@ -258,7 +258,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             No centers match your current search filter.
           </div>
         ) : (
-          <div className="p-5 sm:p-6 space-y-4">
+          <div className="divide-y divide-[#CBD5E4]/80 dark:divide-[#2D394D]">
             {filteredCenters.map((center) => {
               const cStats = stats.perCenter.get(center.id) || {
                 total: 0,
@@ -272,10 +272,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               return (
                 <div
                   key={center.id}
-                  className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD]/60 dark:bg-[#11161F]/60 p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-5 hover:border-[#2962B2]/60 transition-colors"
+                  className="px-6 py-5 flex flex-col xl:flex-row xl:items-center justify-between gap-6 hover:bg-[#F8FAFD] dark:hover:bg-[#1F2735]/50 transition-colors"
                 >
                   <div
-                    className="min-w-0 flex-1 cursor-pointer space-y-3"
+                    className="min-w-0 flex-1 cursor-pointer space-y-3.5"
                     onClick={() => onOpenCenter(center.id)}
                   >
                     <div>
@@ -283,15 +283,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <h3 className="text-base font-bold text-[#141923] dark:text-[#EDF2FA] hover:text-[#2962B2] dark:hover:text-[#8FB8FF] transition-colors">
                           {center.facilityName}
                         </h3>
-                        <span className="rounded bg-[#DCE9FF] dark:bg-[#1A335C] px-2 py-0.5 text-[11px] font-bold text-[#0A2454] dark:text-[#DCE9FF]">
+                        <span className="text-xs font-semibold text-[#2962B2] dark:text-[#8FB8FF]">
                           {center.category}
+                        </span>
+                        <span className="text-xs text-[#4B5669] dark:text-[#9AA7BC]" aria-hidden="true">
+                          ·
                         </span>
                         <span className="text-xs text-[#4B5669] dark:text-[#9AA7BC] font-mono-num">
                           {center.cycleYear}
                         </span>
                       </div>
 
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#4B5669] dark:text-[#9AA7BC]">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#4B5669] dark:text-[#9AA7BC]">
                         <span>{center.cityMunicipality}, {center.province}</span>
                         <span aria-hidden="true">·</span>
                         <span>{center.locationBarangay}</span>
@@ -300,33 +303,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Cleanly Separated Metrics Strip (No Cramped Run-On Numbers) */}
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 pt-1">
-                      <div className="rounded-lg bg-white dark:bg-[#19202C] border border-[#CBD5E4]/80 dark:border-[#2D394D] px-3 py-2">
-                        <p className="text-[10px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">Original</p>
-                        <p className="text-sm font-bold font-mono-num text-[#141923] dark:text-[#EDF2FA]">{cStats.original}</p>
+                    {/* Clean Unboxed Metric Strip (Zero Nested Card Clutter) */}
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-x-5 gap-y-2.5 pt-3 border-t border-[#CBD5E4]/50 dark:border-[#2D394D]/70">
+                      <div>
+                        <p className="text-[11px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">Original</p>
+                        <p className="mt-0.5 text-sm font-bold font-mono-num text-[#141923] dark:text-[#EDF2FA]">{cStats.original}</p>
                       </div>
-                      <div className="rounded-lg bg-white dark:bg-[#19202C] border border-[#CBD5E4]/80 dark:border-[#2D394D] px-3 py-2">
-                        <p className="text-[10px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">Additional</p>
-                        <p className="text-sm font-bold font-mono-num text-[#6B9E2E] dark:text-[#A8D96B]">{cStats.additional}</p>
+                      <div>
+                        <p className="text-[11px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">Additional</p>
+                        <p className="mt-0.5 text-sm font-bold font-mono-num text-[#6B9E2E] dark:text-[#A8D96B]">{cStats.additional}</p>
                       </div>
-                      <div className="rounded-lg bg-white dark:bg-[#19202C] border border-[#CBD5E4]/80 dark:border-[#2D394D] px-3 py-2">
-                        <p className="text-[10px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">Replacement</p>
-                        <p className="text-sm font-bold font-mono-num text-[#E05D3C] dark:text-[#FFA58C]">{cStats.replacement}</p>
+                      <div>
+                        <p className="text-[11px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">Replacement</p>
+                        <p className="mt-0.5 text-sm font-bold font-mono-num text-[#E05D3C] dark:text-[#FFA58C]">{cStats.replacement}</p>
                       </div>
-                      <div className="rounded-lg bg-white dark:bg-[#19202C] border border-[#CBD5E4]/80 dark:border-[#2D394D] px-3 py-2">
-                        <p className="text-[10px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">Drop Out</p>
-                        <p className="text-sm font-bold font-mono-num text-[#D32F2F] dark:text-[#FF9494]">{cStats.dropOut}</p>
+                      <div>
+                        <p className="text-[11px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">Drop Out</p>
+                        <p className="mt-0.5 text-sm font-bold font-mono-num text-[#D32F2F] dark:text-[#FF9494]">{cStats.dropOut}</p>
                       </div>
-                      <div className="rounded-lg bg-white dark:bg-[#19202C] border border-[#CBD5E4]/80 dark:border-[#2D394D] px-3 py-2">
-                        <p className="text-[10px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">At-Risk NS</p>
-                        <p className={`text-sm font-bold font-mono-num ${cStats.atRisk > 0 ? 'text-[#E05D3C] dark:text-[#FFA58C]' : 'text-[#141923] dark:text-[#EDF2FA]'}`}>
+                      <div>
+                        <p className="text-[11px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">At-Risk NS</p>
+                        <p className={`mt-0.5 text-sm font-bold font-mono-num ${cStats.atRisk > 0 ? 'text-[#E05D3C] dark:text-[#FFA58C]' : 'text-[#141923] dark:text-[#EDF2FA]'}`}>
                           {cStats.atRisk}
                         </p>
                       </div>
-                      <div className="rounded-lg bg-white dark:bg-[#19202C] border border-[#CBD5E4]/80 dark:border-[#2D394D] px-3 py-2">
-                        <p className="text-[10px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">BNIS Portal</p>
-                        <p className="text-sm font-bold font-mono-num text-[#2962B2] dark:text-[#8FB8FF]">
+                      <div>
+                        <p className="text-[11px] font-medium text-[#4B5669] dark:text-[#9AA7BC]">BNIS Portal</p>
+                        <p className="mt-0.5 text-sm font-bold font-mono-num text-[#2962B2] dark:text-[#8FB8FF]">
                           {cStats.encoded}/{cStats.total}
                         </p>
                       </div>

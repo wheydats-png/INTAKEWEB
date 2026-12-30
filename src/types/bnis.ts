@@ -232,6 +232,14 @@ export interface BnisDesktopBridge {
   getSnapshots: () => Promise<LocalSnapshot[]>;
   saveSnapshot: (snapshot: LocalSnapshot) => Promise<void>;
   replaceAllData: (centers: Center[], children: ChildRecord[], attendance?: AttendanceRecord[]) => Promise<void>;
+  getEncryptionStatus?: () => Promise<{
+    active: boolean;
+    algorithm: 'AES-256-GCM';
+    keyProtection: string;
+    blindedIndexes: boolean;
+  }>;
+  getVaultMeta?: () => Promise<unknown | null>;
+  saveVaultMeta?: (meta: unknown) => Promise<void>;
   checkForUpdates?: (feedUrl: string) => Promise<SystemUpdateCheckResult>;
   downloadAndInstallUpdate?: (downloadUrl: string) => Promise<{ ok: boolean; message: string }>;
 }

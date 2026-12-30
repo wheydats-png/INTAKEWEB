@@ -8,6 +8,7 @@ import {
   todayIsoDate,
 } from '../utils/formatters';
 import { evaluateStage, formatZScore, whoSeverityClasses } from '../utils/whoGrowth';
+import { DswdDateInput } from './DswdDateInput';
 
 type StageKey = 'baseline' | 'midline90' | 'endline180';
 
@@ -93,8 +94,8 @@ export const BatchWeighingView: React.FC<BatchWeighingViewProps> = ({
   };
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+    <div className="space-y-6">
+      <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-6 py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -142,17 +143,19 @@ export const BatchWeighingView: React.FC<BatchWeighingViewProps> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <input
-              type="date"
+          <div className="flex items-center gap-2">
+            <DswdDateInput
+              compact
               value={batchDate}
-              onChange={(e) => setBatchDate(e.target.value)}
-              className="rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] px-2.5 py-1.5 text-xs font-mono-num text-[#141923] dark:text-[#EDF2FA]"
+              onChange={setBatchDate}
+              placeholder="MMMM/DD/YYYY"
+              ariaLabel="Batch fill weighing date"
+              className="w-44"
             />
             <button
               type="button"
               onClick={applyDateToAll}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-2.5 py-1.5 text-xs font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-1.5 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap cursor-pointer"
             >
               <Calendar className="w-3.5 h-3.5" />
               Fill Date All
@@ -180,7 +183,7 @@ export const BatchWeighingView: React.FC<BatchWeighingViewProps> = ({
               <th className="py-3.5 px-4 min-w-[210px]">Child Name (Male → Female A–Z)</th>
               <th className="py-3.5 px-3.5 w-14">Sex</th>
               <th className="py-3.5 px-3.5 w-28">List</th>
-              <th className="py-3.5 px-3.5 w-40">Weighing Date</th>
+              <th className="py-3.5 px-3.5 w-48">Weighing Date (MMMM/DD/YYYY)</th>
               <th className="py-3.5 px-3.5 w-32">Height (cm)</th>
               <th className="py-3.5 px-3.5 w-32">Weight (kg)</th>
               <th className="py-3.5 px-3.5 w-32">WFA</th>
@@ -219,11 +222,12 @@ export const BatchWeighingView: React.FC<BatchWeighingViewProps> = ({
                     {beneficiaryTypeLabel(child.beneficiaryType)}
                   </td>
                   <td className="py-3 px-3.5">
-                    <input
-                      type="date"
+                    <DswdDateInput
+                      compact
                       value={entry.date}
-                      onChange={(e) => updateRow(child, { date: e.target.value })}
-                      className="w-full rounded-md border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#11161F] px-2.5 py-1.5 text-xs font-mono-num text-[#141923] dark:text-[#EDF2FA]"
+                      onChange={(iso) => updateRow(child, { date: iso })}
+                      placeholder="MMMM/DD/YYYY"
+                      ariaLabel={`Weighing date for ${formatChildIntakeName(child)}`}
                     />
                   </td>
                   <td className="py-3 px-3.5">

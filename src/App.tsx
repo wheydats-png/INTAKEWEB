@@ -38,11 +38,13 @@ import { FastBatchEncodingView } from './components/FastBatchEncodingView';
 import { FeedingAttendanceView } from './components/FeedingAttendanceView';
 import { HelpGuideModal } from './components/HelpGuideModal';
 import { LguReportsView } from './components/LguReportsView';
+import { NetworkSignalIndicator } from './components/NetworkSignalIndicator';
 import { NutritionRecoveryView } from './components/NutritionRecoveryView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PinLockScreen } from './components/PinLockScreen';
 import { QrScannerModal } from './components/QrScannerModal';
 import { RollForwardModal } from './components/RollForwardModal';
+import { VaultUnlockScreen } from './components/VaultUnlockScreen';
 import { buildSampleRegion12Center } from './data/sampleCenter';
 import { DEFAULT_SETTINGS, storageAdapter } from './storage/storageAdapter';
 import {
@@ -56,6 +58,7 @@ import {
   LocalSnapshot,
   SystemUpdateCheckResult,
 } from './types/bnis';
+import { VaultStatusInfo, encryptBackupPayload } from './utils/cryptoVault';
 import { beneficiaryTypeLabel, formatChildIntakeName } from './utils/formatters';
 import { PdfDocumentType, generateOfficialPdf } from './utils/pdfStudio';
 import { APP_VERSION, checkForSystemUpdates } from './utils/updater';
@@ -92,6 +95,8 @@ export default function App() {
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [snapshots, setSnapshots] = useState<LocalSnapshot[]>([]);
+  const [vaultStatus, setVaultStatus] = useState<VaultStatusInfo | null>(null);
+  const [vaultLocked, setVaultLocked] = useState(false);
   const [pinUnlocked, setPinUnlocked] = useState(false);
 
   const [appVersion, setAppVersion] = useState<string>(APP_VERSION);
@@ -152,10 +157,19 @@ export default function App() {
     return () => clearTimeout(t);
   }, [undoToast]);
 
-  // Initial Offline DB Boot & Desktop Version Read
+  // Initial Encrypted Offline Vault Boot & Desktop Version Read
   useEffect(() => {
     let mounted = true;
-    void storageAdapter.loadAll().then((data) => {
+    void (async () => {
+      const status = await storageAdapter.initVault();
+      if (!mounted) return;
+      setVaultStatus(status);
+      if (status.locked) {
+        setVaultLocked(true);
+        setLoading(false);
+        return;
+      }
+      const data = await storageAdapter.loadAll();
       if (!mounted) return;
       setCenters(data.centers);
       setChildrenRecords(data.children);
@@ -166,7 +180,7 @@ export default function App() {
         setPinUnlocked(true);
       }
       setLoading(false);
-    });
+    })();
     if (window.bnisDesktop?.getAppVersion) {
       void window.bnisDesktop.getAppVersion().then((v) => {
         if (mounted && v) setAppVersion(v);
@@ -179,7 +193,7 @@ export default function App() {
 
   // Silent Auto-Check for GitHub Updates on Startup (throttled once every 6 hours when online)
   useEffect(() => {
-    if (loading || startupUpdateCheckedRef.current) return;
+    if (loading || vaultLocked || startupUpdateCheckedRef.current) return;
     startupUpdateCheckedRef.current = true;
 
     const SIX_HOURS_MS = 6 * 3600 * 1000;
@@ -198,7 +212,7 @@ export default function App() {
     }, 3000);
 
     return () => clearTimeout(timer);
-  }, [loading, settings]);
+  }, [loading, vaultLocked, settings]);
 
   // Sync Tailwind v4 .dark class on <html>
   useEffect(() => {
@@ -476,21 +490,23 @@ export default function App() {
     notify(`Downloaded ${res.filename}`);
   };
 
+  const buildBackupPayload = (): BackupPayload => ({
+    app: 'BNIS Intake DSWD XII',
+    schemaVersion: settings.schemaVersion,
+    exportedAt: new Date().toISOString(),
+    centers,
+    children: childrenRecords,
+    attendance: attendanceRecords,
+    settings: {
+      defaultPaperSize: settings.defaultPaperSize,
+      customLogoDataUrl: settings.customLogoDataUrl,
+      lguLogoDataUrl: settings.lguLogoDataUrl,
+      bagongPilipinasLogoDataUrl: settings.bagongPilipinasLogoDataUrl,
+    },
+  });
+
   const handleExportBackup = () => {
-    const payload: BackupPayload = {
-      app: 'BNIS Intake DSWD XII',
-      schemaVersion: settings.schemaVersion,
-      exportedAt: new Date().toISOString(),
-      centers,
-      children: childrenRecords,
-      attendance: attendanceRecords,
-      settings: {
-        defaultPaperSize: settings.defaultPaperSize,
-        customLogoDataUrl: settings.customLogoDataUrl,
-        lguLogoDataUrl: settings.lguLogoDataUrl,
-        bagongPilipinasLogoDataUrl: settings.bagongPilipinasLogoDataUrl,
-      },
-    };
+    const payload = buildBackupPayload();
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const stamp = new Date().toISOString().slice(0, 10);
@@ -503,6 +519,82 @@ export default function App() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     void handleUpdateSettings({ lastBackupAt: payload.exportedAt, backupReminderDismissedAt: null });
     notify('Exported full JSON backup (including feeding logs).');
+  };
+
+  const handleExportEncryptedBackup = async (passphrase: string) => {
+    const payload = buildBackupPayload();
+    const encryptedEnvelope = await encryptBackupPayload(payload, passphrase);
+    const blob = new Blob([JSON.stringify(encryptedEnvelope, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const stamp = new Date().toISOString().slice(0, 10);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `BNIS_Intake_DSWD12_Encrypted_Vault_${stamp}.bnis.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await handleUpdateSettings({ lastBackupAt: payload.exportedAt, backupReminderDismissedAt: null });
+    notify('Exported AES-256-GCM encrypted vault backup (.bnis.json).');
+  };
+
+  const handleUnlockVault = async (passphrase: string): Promise<boolean> => {
+    const ok = await storageAdapter.unlockVault(passphrase);
+    if (!ok) return false;
+    const [status, data] = await Promise.all([
+      storageAdapter.getVaultStatus(),
+      storageAdapter.loadAll(),
+    ]);
+    setVaultStatus(status);
+    setCenters(data.centers);
+    setChildrenRecords(data.children);
+    setAttendanceRecords(data.attendance || []);
+    setSettings(data.settings);
+    setSnapshots(data.snapshots);
+    setPinUnlocked(!data.settings.pinEnabled);
+    setVaultLocked(false);
+    return true;
+  };
+
+  const handleLockVaultNow = () => {
+    storageAdapter.lockVault();
+    setCenters([]);
+    setChildrenRecords([]);
+    setAttendanceRecords([]);
+    setSnapshots([]);
+    setVaultLocked(true);
+  };
+
+  const handleEnablePassphraseVault = async (passphrase: string) => {
+    const res = await storageAdapter.enablePassphraseVault(passphrase);
+    if (res.ok) {
+      const nextStatus = await storageAdapter.getVaultStatus();
+      setVaultStatus(nextStatus);
+      notify('Master Vault Passphrase enabled — all local records re-encrypted with AES-256-GCM.');
+    }
+    return res;
+  };
+
+  const handleChangePassphraseVault = async (currentPassphrase: string, newPassphrase: string) => {
+    const res = await storageAdapter.changePassphraseVault(currentPassphrase, newPassphrase);
+    if (res.ok) {
+      const nextStatus = await storageAdapter.getVaultStatus();
+      setVaultStatus(nextStatus);
+      notify('Master Vault Passphrase rotated — all records re-encrypted with a new 256-bit key.');
+    }
+    return res;
+  };
+
+  const handleDisablePassphraseVault = async (currentPassphrase: string) => {
+    const res = await storageAdapter.disablePassphraseVault(currentPassphrase);
+    if (res.ok) {
+      const nextStatus = await storageAdapter.getVaultStatus();
+      setVaultStatus(nextStatus);
+      notify('Switched to automatic device-key AES-256-GCM encryption (all records stay encrypted).');
+    }
+    return res;
   };
 
   const handleImportBackup = async (payload: BackupPayload, mode: 'merge' | 'replace') => {
@@ -553,10 +645,15 @@ export default function App() {
           <p className="text-base font-bold text-[#2962B2] dark:text-[#8FB8FF]">
             BNIS Intake <span className="font-mono-num text-xs opacity-75">v{appVersion}</span>
           </p>
-          <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC]">Opening offline database...</p>
+          <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC]">Opening encrypted offline vault...</p>
         </div>
       </div>
     );
+  }
+
+  // Zero-Knowledge Master Vault Passphrase Gate (if enabled)
+  if (vaultLocked) {
+    return <VaultUnlockScreen onUnlock={handleUnlockVault} />;
   }
 
   // Optional 4-Digit PIN Lock Gate
@@ -671,7 +768,9 @@ export default function App() {
                 {(!sidebarCollapsed || mobile) && <span className="truncate">{item.label}</span>}
               </span>
               {item.id === 'BACKUP' && hasPendingUpdate && (!sidebarCollapsed || mobile) && (
-                <span className="w-2 h-2 rounded-full bg-[#6B9E2E] shrink-0" title="Update available" />
+                <span className="text-[10px] font-bold text-[#6B9E2E] dark:text-[#A8D96B] shrink-0">
+                  Update
+                </span>
               )}
             </button>
           );
@@ -785,12 +884,18 @@ export default function App() {
             {(!sidebarCollapsed || mobile) && <span>{settings.theme === 'dark' ? 'Light' : 'Dark'}</span>}
           </button>
 
-          {settings.pinEnabled && (
+          {(vaultStatus?.passphraseEnabled || settings.pinEnabled) && (
             <button
               type="button"
-              onClick={() => setPinUnlocked(false)}
+              onClick={() => {
+                if (vaultStatus?.passphraseEnabled) {
+                  handleLockVaultNow();
+                } else {
+                  setPinUnlocked(false);
+                }
+              }}
               className="p-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#2962B2] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] cursor-pointer"
-              title="Lock Screen with PIN"
+              title={vaultStatus?.passphraseEnabled ? 'Lock Encrypted Vault' : 'Lock Screen with PIN'}
             >
               <Lock className="w-3.5 h-3.5" />
             </button>
@@ -857,7 +962,8 @@ export default function App() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-3 shrink-0">
+            <NetworkSignalIndicator />
             {activeCenter && isCenterSubView ? (
               <button
                 type="button"
@@ -896,19 +1002,19 @@ export default function App() {
               <span>
                 <strong>Backup Reminder:</strong>{' '}
                 {settings.lastBackupAt
-                  ? `Last JSON backup was saved on ${new Date(settings.lastBackupAt).toLocaleDateString()}.`
-                  : 'No JSON backup exported yet.'}{' '}
-                Save a copy to your USB flash drive to keep your center records safe.
+                  ? `Last backup was saved on ${new Date(settings.lastBackupAt).toLocaleDateString()}.`
+                  : 'No encrypted backup exported yet.'}{' '}
+                Save an encrypted copy to your USB flash drive to keep your center records safe.
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={handleExportBackup}
+                onClick={() => setView('BACKUP')}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#215195] cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                Export Backup Now
+                Export Encrypted Backup
               </button>
               <button
                 type="button"
@@ -924,7 +1030,7 @@ export default function App() {
         )}
 
         {/* Active View Viewport */}
-        <main className="flex-1 p-5 sm:p-6 max-w-[1600px] w-full mx-auto">
+        <main className="flex-1 p-5 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto">
           {view === 'DASHBOARD' && (
             <DashboardView
               centers={centers}
@@ -1090,14 +1196,20 @@ export default function App() {
               attendanceCount={attendanceRecords.length}
               settings={settings}
               snapshots={snapshots}
+              vaultStatus={vaultStatus}
               appVersion={appVersion}
               updateState={updateState}
               checkingUpdate={checkingUpdate}
               onCheckForUpdates={handleCheckForUpdates}
               onExportBackup={handleExportBackup}
+              onExportEncryptedBackup={handleExportEncryptedBackup}
               onImportBackup={handleImportBackup}
               onCreateSnapshot={handleCreateSnapshot}
               onUpdateSettings={handleUpdateSettings}
+              onEnablePassphraseVault={handleEnablePassphraseVault}
+              onChangePassphraseVault={handleChangePassphraseVault}
+              onDisablePassphraseVault={handleDisablePassphraseVault}
+              onLockVaultNow={handleLockVaultNow}
               onLockNow={() => setPinUnlocked(false)}
               onLoadSampleCenter={() => void handleLoadSampleCenter()}
               onNotify={notify}

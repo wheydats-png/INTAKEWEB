@@ -295,8 +295,8 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
       </section>
 
       {/* Live Official Government PDF Header Preview */}
-      <section className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <section className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] overflow-hidden">
+        <div className="px-6 py-4 border-b border-[#CBD5E4]/80 dark:border-[#2D394D] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Landmark className="w-4 h-4 text-[#2962B2] dark:text-[#8FB8FF]" />
             <h3 className="text-xs font-bold text-[#141923] dark:text-[#EDF2FA] uppercase tracking-wide">
@@ -313,7 +313,7 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
           </button>
         </div>
 
-        <div className="rounded-xl border border-[#CBD5E4] bg-white px-6 py-4 text-[#141923]">
+        <div className="bg-white px-6 py-5 text-[#141923]">
           <div className="grid grid-cols-1 md:grid-cols-[1fr_2fr_1fr] items-center gap-4">
             <div className="flex justify-center md:justify-start">
               <BatangNutriCareLogo customLogoDataUrl={customLogoDataUrl} compact />
@@ -351,7 +351,7 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
               />
             </div>
           </div>
-          <div className="mt-3 border-t-2 border-[#0A2454] pt-0.5">
+          <div className="mt-3.5 border-t-2 border-[#0A2454] pt-0.5">
             <div className="border-t border-[#6B9E2E]" />
           </div>
         </div>
@@ -398,7 +398,7 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
       </section>
 
       {/* 8 Official Printable PDFs Grid (Generous Spacing) */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {pdfCards.map((card) => {
           const isBusy = busyDoc === card.id;
           return (

@@ -18,6 +18,7 @@ import {
   normalizePsn,
   validateMiddleName,
 } from '../utils/formatters';
+import { DswdDateInput } from './DswdDateInput';
 
 interface FastBatchEncodingViewProps {
   center: Center;
@@ -392,7 +393,7 @@ export const FastBatchEncodingView: React.FC<FastBatchEncodingViewProps> = ({
                 <th className="py-2.5 px-2">Middle Name (or N/A) *</th>
                 <th className="py-2.5 px-2">Last Name *</th>
                 <th className="py-2.5 px-2 w-16">Sex</th>
-                <th className="py-2.5 px-2 w-36">Date of Birth *</th>
+                <th className="py-2.5 px-2 w-48">Date of Birth (MMMM/DD/YYYY) *</th>
                 <th className="py-2.5 px-2 w-36">Child PSN</th>
                 <th className="py-2.5 px-2">Parent First</th>
                 <th className="py-2.5 px-2">Parent Last</th>
@@ -497,13 +498,14 @@ export const FastBatchEncodingView: React.FC<FastBatchEncodingViewProps> = ({
                     </td>
 
                     <td className="py-1.5 px-1.5">
-                      <input
-                        ref={setCellRef(idx, 5)}
-                        type="date"
+                      <DswdDateInput
+                        compact
+                        inputRef={setCellRef(idx, 5)}
                         value={row.dob}
-                        onChange={(e) => updateRow(idx, 'dob', e.target.value)}
+                        onChange={(iso) => updateRow(idx, 'dob', iso)}
                         onKeyDown={(e) => handleKeyDown(e, idx, 5)}
-                        className="w-full h-8 px-1.5 rounded bg-white dark:bg-[#141A24] border border-[#CBD5E4] dark:border-[#2D394D] font-mono-num text-[#141923] dark:text-[#F4F7FC]"
+                        placeholder="MMMM/DD/YYYY"
+                        ariaLabel={`Row ${idx + 1} Date of Birth`}
                       />
                     </td>
 

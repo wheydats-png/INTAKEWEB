@@ -20,6 +20,9 @@ contextBridge.exposeInMainWorld('bnisDesktop', {
   saveSnapshot: (snapshot) => ipcRenderer.invoke('bnis:saveSnapshot', snapshot),
   replaceAllData: (centers, children, attendance) =>
     ipcRenderer.invoke('bnis:replaceAllData', centers, children, attendance),
+  getEncryptionStatus: () => ipcRenderer.invoke('bnis:getEncryptionStatus'),
+  getVaultMeta: () => ipcRenderer.invoke('bnis:getVaultMeta'),
+  saveVaultMeta: (meta) => ipcRenderer.invoke('bnis:saveVaultMeta', meta),
   checkForUpdates: (feedUrl) => ipcRenderer.invoke('bnis:checkForUpdates', feedUrl),
   downloadAndInstallUpdate: (downloadUrl) => ipcRenderer.invoke('bnis:downloadAndInstallUpdate', downloadUrl),
 });

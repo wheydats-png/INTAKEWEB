@@ -147,9 +147,9 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
   const activePrintTarget: BeneficiaryType = activeTab === 'ALL' ? 'ORIGINAL' : activeTab;
 
   return (
-    <div className="space-y-5">
-      {/* Compact Center Header */}
-      <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-6 py-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+    <div className="space-y-6">
+      {/* Center Header Card */}
+      <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-6 py-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5 min-w-0">
           <button
             type="button"
@@ -164,7 +164,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
               <h2 className="text-base font-bold text-[#141923] dark:text-[#EDF2FA] truncate">
                 {center.facilityName}
               </h2>
-              <span className="rounded bg-[#DCE9FF] dark:bg-[#1A335C] px-2 py-0.5 text-[11px] font-bold text-[#0A2454] dark:text-[#DCE9FF]">
+              <span className="text-xs font-semibold text-[#2962B2] dark:text-[#8FB8FF]">
                 {center.category}
               </span>
               <span className="text-xs font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">
@@ -173,7 +173,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
               <button
                 type="button"
                 onClick={onEditCenter}
-                className="text-xs font-medium text-[#2962B2] dark:text-[#8FB8FF] hover:underline cursor-pointer"
+                className="text-xs font-semibold text-[#2962B2] dark:text-[#8FB8FF] hover:underline cursor-pointer"
               >
                 Edit Header
               </button>
@@ -221,112 +221,113 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
         </div>
       </div>
 
-      {/* Pinned Compact Status Tabs + Tool Strip */}
-      <div className="sticky top-0 z-20 rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-5 py-4 space-y-3.5 shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* 4 Dedicated Lists + All Lists Tab Bar */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {(
-              [
-                { id: 'ORIGINAL', label: 'Original', count: counts.ORIGINAL },
-                { id: 'ADDITIONAL', label: 'Additional', count: counts.ADDITIONAL },
-                { id: 'REPLACEMENT', label: 'Replacement', count: counts.REPLACEMENT },
-                { id: 'DROP_OUT', label: 'Drop Out', count: counts.DROP_OUT },
-                { id: 'ALL', label: 'All Lists', count: counts.ALL },
-              ] as { id: RosterTab; label: string; count: number }[]
-            ).map((tab) => {
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    active
-                      ? tab.id === 'DROP_OUT'
-                        ? 'bg-[#D32F2F] text-white'
-                        : tab.id === 'ADDITIONAL'
-                        ? 'bg-[#6B9E2E] text-white'
-                        : tab.id === 'REPLACEMENT'
-                        ? 'bg-[#E05D3C] text-white'
-                        : 'bg-[#2962B2] text-white'
-                      : 'text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735]'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  <span className="font-mono-num opacity-90">({tab.count})</span>
-                </button>
-              );
-            })}
-          </div>
+      {/* Dedicated Center Workspace Tools Bar (Uncluttered Single-Purpose Strip) */}
+      <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-6 py-4 flex flex-wrap items-center gap-2.5">
+        <span className="text-[11px] font-semibold text-[#4B5669] dark:text-[#9AA7BC] mr-1">
+          Center Tools:
+        </span>
+        <button
+          type="button"
+          onClick={onOpenFastBatch}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Keyboard className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
+          Fast Batch Entry
+        </button>
+        <button
+          type="button"
+          onClick={onOpenFeedingAttendance}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Utensils className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B]" />
+          Feeding (<span className="font-mono-num">{attendanceDaysCount}/120</span>)
+        </button>
+        <button
+          type="button"
+          onClick={onOpenRecovery}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Activity className="w-3.5 h-3.5 text-[#E05D3C] dark:text-[#FFA58C]" />
+          Recovery &amp; Referrals
+        </button>
+        <button
+          type="button"
+          onClick={onOpenBatchWeighing}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Scale className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
+          Batch Weighing
+        </button>
+        <button
+          type="button"
+          onClick={onOpenBnisTracker}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <ClipboardCheck className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B]" />
+          BNIS Tracker
+        </button>
+        <button
+          type="button"
+          onClick={onOpenAudit}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <AlertTriangle
+            className={`w-3.5 h-3.5 ${
+              auditCount > 0 ? 'text-[#E05D3C]' : 'text-[#6B9E2E]'
+            }`}
+          />
+          Audit ({auditCount})
+        </button>
+        <button
+          type="button"
+          onClick={onOpenQrScanner}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <QrCode className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
+          QR Scan
+        </button>
+      </div>
 
-          {/* Roster Utility Tools */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            <button
-              type="button"
-              onClick={onOpenFastBatch}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-2.5 py-1.5 text-xs font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Keyboard className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
-              Fast Batch Entry
-            </button>
-            <button
-              type="button"
-              onClick={onOpenFeedingAttendance}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-2.5 py-1.5 text-xs font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Utensils className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B]" />
-              Feeding (<span className="font-mono-num">{attendanceDaysCount}/120</span>)
-            </button>
-            <button
-              type="button"
-              onClick={onOpenRecovery}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-2.5 py-1.5 text-xs font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Activity className="w-3.5 h-3.5 text-[#E05D3C] dark:text-[#FFA58C]" />
-              Recovery &amp; Referrals
-            </button>
-            <button
-              type="button"
-              onClick={onOpenBatchWeighing}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-2.5 py-1.5 text-xs font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Scale className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
-              Batch Weighing
-            </button>
-            <button
-              type="button"
-              onClick={onOpenBnisTracker}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-2.5 py-1.5 text-xs font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ClipboardCheck className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B]" />
-              BNIS Tracker
-            </button>
-            <button
-              type="button"
-              onClick={onOpenAudit}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-2.5 py-1.5 text-xs font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <AlertTriangle
-                className={`w-3.5 h-3.5 ${
-                  auditCount > 0 ? 'text-[#E05D3C]' : 'text-[#6B9E2E]'
+      {/* Pinned Roster Status Tabs + Search & NS Filters */}
+      <div className="sticky top-0 z-20 rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-6 py-4 space-y-3.5">
+        {/* 4 Dedicated Lists + All Lists Tab Bar */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+          {(
+            [
+              { id: 'ORIGINAL', label: 'Original', count: counts.ORIGINAL },
+              { id: 'ADDITIONAL', label: 'Additional', count: counts.ADDITIONAL },
+              { id: 'REPLACEMENT', label: 'Replacement', count: counts.REPLACEMENT },
+              { id: 'DROP_OUT', label: 'Drop Out', count: counts.DROP_OUT },
+              { id: 'ALL', label: 'All Lists', count: counts.ALL },
+            ] as { id: RosterTab; label: string; count: number }[]
+          ).map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? tab.id === 'DROP_OUT'
+                      ? 'bg-[#D32F2F] text-white'
+                      : tab.id === 'ADDITIONAL'
+                      ? 'bg-[#6B9E2E] text-white'
+                      : tab.id === 'REPLACEMENT'
+                      ? 'bg-[#E05D3C] text-white'
+                      : 'bg-[#2962B2] text-white'
+                    : 'text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735]'
                 }`}
-              />
-              Audit ({auditCount})
-            </button>
-            <button
-              type="button"
-              onClick={onOpenQrScanner}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-2.5 py-1.5 text-xs font-medium text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <QrCode className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
-              QR Scan
-            </button>
-          </div>
+              >
+                <span>{tab.label}</span>
+                <span className="font-mono-num opacity-90">({tab.count})</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Search & Nutritional Status Filters */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-[#CBD5E4]/60 dark:border-[#2D394D]/70">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#CBD5E4]/60 dark:border-[#2D394D]/70">
           <div className="relative flex-1 max-w-md">
             <Search className="w-3.5 h-3.5 text-[#4B5669] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -334,7 +335,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search child, parent, PSN, 4Ps #, code, or #seq..."
-              className="w-full rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] pl-8 pr-3 py-1.5 text-xs text-[#141923] dark:text-[#EDF2FA] focus:border-[#2962B2] focus:outline-none"
+              className="w-full rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] pl-8 pr-3 py-2 text-xs text-[#141923] dark:text-[#EDF2FA] focus:border-[#2962B2] focus:outline-none"
             />
           </div>
 
@@ -352,7 +353,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                 key={f.id}
                 type="button"
                 onClick={() => setNsFilter(f.id)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   nsFilter === f.id
                     ? 'bg-[#DCE9FF] text-[#0A2454] dark:bg-[#1A335C] dark:text-[#DCE9FF] font-semibold'
                     : 'text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735]'

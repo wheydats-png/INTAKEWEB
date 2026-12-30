@@ -3,6 +3,7 @@ import { ChevronDown, Search, X } from 'lucide-react';
 import { REGION_12_LGUS, REGION_12_PROVINCES, findProvinceForLgu } from '../data/region12Lgus';
 import { Center, FacilityCategory } from '../types/bnis';
 import { generateId, todayIsoDate } from '../utils/formatters';
+import { DswdDateInput } from './DswdDateInput';
 
 interface CenterFormModalProps {
   initialCenter?: Center | null;
@@ -366,11 +367,11 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
                   className={inputCls}
                   placeholder="Role (e.g., CDW / SNP Worker)"
                 />
-                <input
-                  type="date"
+                <DswdDateInput
                   value={preparedByDate}
-                  onChange={(e) => setPreparedByDate(e.target.value)}
-                  className={`${inputCls} font-mono-num`}
+                  onChange={setPreparedByDate}
+                  placeholder="MMMM/DD/YYYY"
+                  ariaLabel="Prepared By Date"
                 />
               </div>
 
@@ -390,11 +391,11 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
                   className={inputCls}
                   placeholder="Role (e.g., C/MSWDO / Punong Barangay)"
                 />
-                <input
-                  type="date"
+                <DswdDateInput
                   value={notedByDate}
-                  onChange={(e) => setNotedByDate(e.target.value)}
-                  className={`${inputCls} font-mono-num`}
+                  onChange={setNotedByDate}
+                  placeholder="MMMM/DD/YYYY"
+                  ariaLabel="Noted By Date"
                 />
               </div>
 
@@ -414,11 +415,11 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
                   className={inputCls}
                   placeholder="Role (e.g., Municipal Mayor / Head)"
                 />
-                <input
-                  type="date"
+                <DswdDateInput
                   value={approvedByDate}
-                  onChange={(e) => setApprovedByDate(e.target.value)}
-                  className={`${inputCls} font-mono-num`}
+                  onChange={setApprovedByDate}
+                  placeholder="MMMM/DD/YYYY"
+                  ariaLabel="Approved By Date"
                 />
               </div>
             </div>

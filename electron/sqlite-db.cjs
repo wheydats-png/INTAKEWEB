@@ -1,24 +1,152 @@
 /**
- * Persistent local database inside %APPDATA%\BNISIntake\
- * so upgrading or reinstalling the Windows .exe NEVER erases encoded records.
+ * Deeply encrypted persistent local database inside %APPDATA%\BNISIntake\
+ * so upgrading or reinstalling the Windows .exe NEVER erases encoded records
+ * AND zero plaintext child/center/feeding PII ever touches disk.
  *
- * Uses SQLite automatically (preferring better-sqlite3 if installed, then Node's
- * built-in node:sqlite in Electron 34+, with an atomic local file fallback so
- * Windows .exe packaging never fails if C++ build tools are absent).
+ * Security Architecture:
+ * - Every database record is individually encrypted with AES-256-GCM, a fresh
+ *   96-bit random IV, 128-bit authentication tag, and table+id AAD binding.
+ * - Index columns (center_id, child_code, date) are HMAC-SHA256 blinded tokens
+ *   derived via HKDF from the master key so SQLite index metadata leaks zero PII.
+ * - The 256-bit master key is sealed via Electron safeStorage (Windows DPAPI)
+ *   into %APPDATA%\BNISIntake\.vault.key (mode 0600), with a scrypt-sealed fallback
+ *   only when OS safeStorage is unavailable.
+ * - Legacy plaintext rows from earlier versions are transparently migrated to
+ *   AES-256-GCM ciphertext on first boot without losing a single record.
  */
+const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
-const { app } = require('electron');
+const { app, safeStorage } = require('electron');
 
 let mode = null; // 'sqlite' | 'json'
 let db = null;
 let dbFilePath = '';
 let jsonState = null;
 
+let masterDek = null; // 32-byte Buffer
+let hmacKey = null; // 32-byte Buffer derived via HKDF for blinding index tokens
+let keyProtectionLabel = 'AES-256-GCM Local Vault';
+
 function getDataDir() {
   const dir = path.join(app.getPath('appData'), 'BNISIntake');
   fs.mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+function deriveFallbackSealKey(saltBuf) {
+  const machineSeed = `${os.hostname()}|${os.userInfo().username}|${app.getPath('appData')}|BNISIntake-DSWD12-V1`;
+  return crypto.scryptSync(machineSeed, saltBuf, 32, { N: 16384, r: 8, p: 1 });
+}
+
+function initMasterKeys(dir) {
+  if (masterDek && hmacKey) return;
+  const keyFilePath = path.join(dir, '.vault.key');
+  const canUseOsSafeStorage =
+    safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable();
+
+  if (fs.existsSync(keyFilePath)) {
+    const raw = JSON.parse(fs.readFileSync(keyFilePath, 'utf8'));
+    if (raw.method === 'os-safe-storage' && canUseOsSafeStorage) {
+      const decBase64 = safeStorage.decryptString(Buffer.from(raw.payload, 'base64'));
+      masterDek = Buffer.from(decBase64, 'base64');
+      keyProtectionLabel = 'Windows DPAPI (safeStorage) + AES-256-GCM';
+    } else if (raw.method === 'scrypt-sealed') {
+      const salt = Buffer.from(raw.salt, 'base64');
+      const iv = Buffer.from(raw.iv, 'base64');
+      const tag = Buffer.from(raw.tag, 'base64');
+      const ct = Buffer.from(raw.ct, 'base64');
+      const kek = deriveFallbackSealKey(salt);
+      const decipher = crypto.createDecipheriv('aes-256-gcm', kek, iv);
+      decipher.setAAD(Buffer.from('bnis-vault-key-v1', 'utf8'));
+      decipher.setAuthTag(tag);
+      masterDek = Buffer.concat([decipher.update(ct), decipher.final()]);
+      keyProtectionLabel = 'OS-Bound Sealed Keyfile + AES-256-GCM';
+    }
+  }
+
+  if (!masterDek || masterDek.length !== 32) {
+    masterDek = crypto.randomBytes(32);
+    let keyRecord;
+    if (canUseOsSafeStorage) {
+      const encryptedBuf = safeStorage.encryptString(masterDek.toString('base64'));
+      keyRecord = {
+        version: 1,
+        method: 'os-safe-storage',
+        payload: encryptedBuf.toString('base64'),
+        createdAt: new Date().toISOString(),
+      };
+      keyProtectionLabel = 'Windows DPAPI (safeStorage) + AES-256-GCM';
+    } else {
+      const salt = crypto.randomBytes(16);
+      const iv = crypto.randomBytes(12);
+      const kek = deriveFallbackSealKey(salt);
+      const cipher = crypto.createCipheriv('aes-256-gcm', kek, iv);
+      cipher.setAAD(Buffer.from('bnis-vault-key-v1', 'utf8'));
+      const ct = Buffer.concat([cipher.update(masterDek), cipher.final()]);
+      const tag = cipher.getAuthTag();
+      keyRecord = {
+        version: 1,
+        method: 'scrypt-sealed',
+        salt: salt.toString('base64'),
+        iv: iv.toString('base64'),
+        tag: tag.toString('base64'),
+        ct: ct.toString('base64'),
+        createdAt: new Date().toISOString(),
+      };
+      keyProtectionLabel = 'OS-Bound Sealed Keyfile + AES-256-GCM';
+    }
+
+    const tmpKey = `${keyFilePath}.tmp`;
+    fs.writeFileSync(tmpKey, JSON.stringify(keyRecord, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpKey, keyFilePath);
+  }
+
+  hmacKey = Buffer.from(
+    crypto.hkdfSync('sha256', masterDek, Buffer.from('bnis-hmac-salt-v1'), Buffer.from('bnis-index-blinding-v1'), 32)
+  );
+}
+
+function blindToken(value) {
+  if (!value) return '';
+  return `h_${crypto.createHmac('sha256', hmacKey).update(String(value)).digest('hex').slice(0, 32)}`;
+}
+
+function encryptEnvelope(obj, aad) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', masterDek, iv);
+  cipher.setAAD(Buffer.from(aad, 'utf8'));
+  const plaintext = Buffer.from(JSON.stringify(obj), 'utf8');
+  const ct = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return JSON.stringify({
+    __bnisDiskEnc: 1,
+    alg: 'AES-256-GCM',
+    iv: iv.toString('base64'),
+    tag: tag.toString('base64'),
+    ct: ct.toString('base64'),
+  });
+}
+
+function isDiskEncryptedString(rawStr) {
+  return typeof rawStr === 'string' && rawStr.includes('"__bnisDiskEnc":1');
+}
+
+function decryptEnvelope(rawStr, aad) {
+  const parsed = JSON.parse(rawStr);
+  if (parsed && parsed.__bnisDiskEnc === 1 && parsed.alg === 'AES-256-GCM') {
+    const iv = Buffer.from(parsed.iv, 'base64');
+    const tag = Buffer.from(parsed.tag, 'base64');
+    const ct = Buffer.from(parsed.ct, 'base64');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', masterDek, iv);
+    decipher.setAAD(Buffer.from(aad, 'utf8'));
+    decipher.setAuthTag(tag);
+    const plain = Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
+    return JSON.parse(plain);
+  }
+  // Legacy plaintext JSON row (will be auto-migrated)
+  return parsed;
 }
 
 function tryOpenSqlite(filePath) {
@@ -61,13 +189,104 @@ function tryOpenSqlite(filePath) {
 
 function saveJsonAtomic() {
   const tmpPath = `${dbFilePath}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(jsonState, null, 2), 'utf8');
+  const sealed = encryptEnvelope(jsonState, 'bnis-json-store:singleton');
+  fs.writeFileSync(tmpPath, sealed, { encoding: 'utf8', mode: 0o600 });
   fs.renameSync(tmpPath, dbFilePath);
+}
+
+function migrateLegacyPlaintextSqliteRows() {
+  let migrated = 0;
+  db.exec('BEGIN');
+  try {
+    const centers = db.all('SELECT id, data, updated_at FROM centers');
+    for (const row of centers) {
+      if (!isDiskEncryptedString(row.data)) {
+        const obj = JSON.parse(row.data);
+        db.run(
+          'UPDATE centers SET data = ? WHERE id = ?',
+          encryptEnvelope(obj, `centers:${row.id}`),
+          row.id
+        );
+        migrated++;
+      }
+    }
+
+    const children = db.all('SELECT id, center_id, child_code, data, updated_at FROM children');
+    for (const row of children) {
+      if (!isDiskEncryptedString(row.data)) {
+        const obj = JSON.parse(row.data);
+        db.run(
+          'UPDATE children SET center_id = ?, child_code = ?, data = ? WHERE id = ?',
+          blindToken(obj.centerId || row.center_id),
+          blindToken(obj.childCode || row.child_code),
+          encryptEnvelope(obj, `children:${row.id}`),
+          row.id
+        );
+        migrated++;
+      }
+    }
+
+    const attendance = db.all('SELECT id, center_id, date, data, updated_at FROM attendance');
+    for (const row of attendance) {
+      if (!isDiskEncryptedString(row.data)) {
+        const obj = JSON.parse(row.data);
+        db.run(
+          'UPDATE attendance SET center_id = ?, date = ?, data = ? WHERE id = ?',
+          blindToken(obj.centerId || row.center_id),
+          blindToken(obj.date || row.date),
+          encryptEnvelope(obj, `attendance:${row.id}`),
+          row.id
+        );
+        migrated++;
+      }
+    }
+
+    const settings = db.all('SELECT id, data FROM settings');
+    for (const row of settings) {
+      if (!isDiskEncryptedString(row.data)) {
+        const obj = JSON.parse(row.data);
+        db.run(
+          'UPDATE settings SET data = ? WHERE id = ?',
+          encryptEnvelope(obj, `settings:${row.id}`),
+          row.id
+        );
+        migrated++;
+      }
+    }
+
+    const snapshots = db.all('SELECT id, data FROM snapshots');
+    for (const row of snapshots) {
+      if (!isDiskEncryptedString(row.data)) {
+        const obj = JSON.parse(row.data);
+        db.run(
+          'UPDATE snapshots SET data = ? WHERE id = ?',
+          encryptEnvelope(obj, `snapshots:${row.id}`),
+          row.id
+        );
+        migrated++;
+      }
+    }
+
+    db.exec('COMMIT');
+    if (migrated > 0) {
+      // Truncate WAL so legacy plaintext pages are flushed immediately
+      try {
+        db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+      } catch {
+        // Ignore checkpoint error
+      }
+    }
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }
 
 function initDatabase() {
   if (mode) return;
   const dir = getDataDir();
+  initMasterKeys(dir);
+
   const sqlitePath = path.join(dir, 'bnis-intake.db');
   const sqliteConn = tryOpenSqlite(sqlitePath);
 
@@ -118,21 +337,38 @@ function initDatabase() {
         PRAGMA user_version = 2;
       `);
     }
+    if (db.getVersion() < 3) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS vault_meta (
+          id TEXT PRIMARY KEY,
+          data TEXT NOT NULL
+        );
+        PRAGMA user_version = 3;
+      `);
+    }
+
+    migrateLegacyPlaintextSqliteRows();
     return;
   }
 
-  // Fallback atomic local store in %APPDATA%\BNISIntake\
+  // Fallback atomic encrypted local store in %APPDATA%\BNISIntake\
   mode = 'json';
   dbFilePath = path.join(dir, 'bnis-intake-data.json');
   if (fs.existsSync(dbFilePath)) {
     try {
-      jsonState = JSON.parse(fs.readFileSync(dbFilePath, 'utf8'));
+      const rawText = fs.readFileSync(dbFilePath, 'utf8');
+      const wasPlaintext = !isDiskEncryptedString(rawText);
+      jsonState = decryptEnvelope(rawText, 'bnis-json-store:singleton');
       if (!Array.isArray(jsonState.attendance)) jsonState.attendance = [];
+      if (jsonState.vaultMeta === undefined) jsonState.vaultMeta = null;
+      if (wasPlaintext) {
+        saveJsonAtomic();
+      }
     } catch {
-      jsonState = { centers: [], children: [], attendance: [], settings: null, snapshots: [] };
+      jsonState = { centers: [], children: [], attendance: [], settings: null, snapshots: [], vaultMeta: null };
     }
   } else {
-    jsonState = { centers: [], children: [], attendance: [], settings: null, snapshots: [] };
+    jsonState = { centers: [], children: [], attendance: [], settings: null, snapshots: [], vaultMeta: null };
     saveJsonAtomic();
   }
 }
@@ -142,12 +378,40 @@ module.exports = {
     initDatabase();
     return dbFilePath;
   },
+  getEncryptionStatus() {
+    initDatabase();
+    return {
+      active: true,
+      algorithm: 'AES-256-GCM',
+      keyProtection: keyProtectionLabel,
+      blindedIndexes: true,
+    };
+  },
+  getVaultMeta() {
+    initDatabase();
+    if (mode === 'json') return jsonState.vaultMeta || null;
+    const row = db.get('SELECT data FROM vault_meta WHERE id = ?', 'vault-meta');
+    return row ? decryptEnvelope(row.data, 'vault_meta:vault-meta') : null;
+  },
+  saveVaultMeta(meta) {
+    initDatabase();
+    if (mode === 'json') {
+      jsonState.vaultMeta = meta;
+      saveJsonAtomic();
+      return;
+    }
+    db.run(
+      'INSERT OR REPLACE INTO vault_meta (id, data) VALUES (?, ?)',
+      'vault-meta',
+      encryptEnvelope(meta, 'vault_meta:vault-meta')
+    );
+  },
   getAllCenters() {
     initDatabase();
     if (mode === 'json') return jsonState.centers;
     return db
-      .all('SELECT data FROM centers ORDER BY updated_at DESC')
-      .map((r) => JSON.parse(r.data));
+      .all('SELECT id, data FROM centers ORDER BY updated_at DESC')
+      .map((r) => decryptEnvelope(r.data, `centers:${r.id}`));
   },
   saveCenter(center) {
     initDatabase();
@@ -159,7 +423,7 @@ module.exports = {
     db.run(
       'INSERT OR REPLACE INTO centers (id, data, updated_at) VALUES (?, ?, ?)',
       center.id,
-      JSON.stringify(center),
+      encryptEnvelope(center, `centers:${center.id}`),
       center.updatedAt || new Date().toISOString()
     );
   },
@@ -172,14 +436,17 @@ module.exports = {
       saveJsonAtomic();
       return;
     }
-    db.run('DELETE FROM attendance WHERE center_id = ?', centerId);
-    db.run('DELETE FROM children WHERE center_id = ?', centerId);
+    const blindedCenterId = blindToken(centerId);
+    db.run('DELETE FROM attendance WHERE center_id = ? OR center_id = ?', blindedCenterId, centerId);
+    db.run('DELETE FROM children WHERE center_id = ? OR center_id = ?', blindedCenterId, centerId);
     db.run('DELETE FROM centers WHERE id = ?', centerId);
   },
   getAllChildren() {
     initDatabase();
     if (mode === 'json') return jsonState.children;
-    return db.all('SELECT data FROM children').map((r) => JSON.parse(r.data));
+    return db
+      .all('SELECT id, data FROM children')
+      .map((r) => decryptEnvelope(r.data, `children:${r.id}`));
   },
   saveChild(child) {
     initDatabase();
@@ -191,9 +458,9 @@ module.exports = {
     db.run(
       'INSERT OR REPLACE INTO children (id, center_id, child_code, data, updated_at) VALUES (?, ?, ?, ?, ?)',
       child.id,
-      child.centerId,
-      child.childCode,
-      JSON.stringify(child),
+      blindToken(child.centerId || ''),
+      blindToken(child.childCode || ''),
+      encryptEnvelope(child, `children:${child.id}`),
       child.updatedAt || new Date().toISOString()
     );
   },
@@ -212,9 +479,9 @@ module.exports = {
         db.run(
           'INSERT OR REPLACE INTO children (id, center_id, child_code, data, updated_at) VALUES (?, ?, ?, ?, ?)',
           ch.id,
-          ch.centerId,
-          ch.childCode,
-          JSON.stringify(ch),
+          blindToken(ch.centerId || ''),
+          blindToken(ch.childCode || ''),
+          encryptEnvelope(ch, `children:${ch.id}`),
           ch.updatedAt || new Date().toISOString()
         );
       }
@@ -236,7 +503,9 @@ module.exports = {
   getAllAttendance() {
     initDatabase();
     if (mode === 'json') return jsonState.attendance || [];
-    return db.all('SELECT data FROM attendance ORDER BY date DESC').map((r) => JSON.parse(r.data));
+    return db
+      .all('SELECT id, data FROM attendance ORDER BY updated_at DESC')
+      .map((r) => decryptEnvelope(r.data, `attendance:${r.id}`));
   },
   saveAttendance(record) {
     initDatabase();
@@ -251,9 +520,9 @@ module.exports = {
     db.run(
       'INSERT OR REPLACE INTO attendance (id, center_id, date, data, updated_at) VALUES (?, ?, ?, ?, ?)',
       record.id,
-      record.centerId,
-      record.date,
-      JSON.stringify(record),
+      blindToken(record.centerId || ''),
+      blindToken(record.date || ''),
+      encryptEnvelope(record, `attendance:${record.id}`),
       record.updatedAt || new Date().toISOString()
     );
   },
@@ -270,7 +539,7 @@ module.exports = {
     initDatabase();
     if (mode === 'json') return jsonState.settings;
     const row = db.get('SELECT data FROM settings WHERE id = ?', 'singleton');
-    return row ? JSON.parse(row.data) : null;
+    return row ? decryptEnvelope(row.data, 'settings:singleton') : null;
   },
   saveSettings(settings) {
     initDatabase();
@@ -279,14 +548,18 @@ module.exports = {
       saveJsonAtomic();
       return;
     }
-    db.run('INSERT OR REPLACE INTO settings (id, data) VALUES (?, ?)', 'singleton', JSON.stringify(settings));
+    db.run(
+      'INSERT OR REPLACE INTO settings (id, data) VALUES (?, ?)',
+      'singleton',
+      encryptEnvelope(settings, 'settings:singleton')
+    );
   },
   getSnapshots() {
     initDatabase();
     if (mode === 'json') return jsonState.snapshots.slice(0, 8);
     return db
-      .all('SELECT data FROM snapshots ORDER BY created_at DESC LIMIT 8')
-      .map((r) => JSON.parse(r.data));
+      .all('SELECT id, data FROM snapshots ORDER BY created_at DESC LIMIT 8')
+      .map((r) => decryptEnvelope(r.data, `snapshots:${r.id}`));
   },
   saveSnapshot(snapshot) {
     initDatabase();
@@ -298,8 +571,8 @@ module.exports = {
     db.run(
       'INSERT OR REPLACE INTO snapshots (id, created_at, data) VALUES (?, ?, ?)',
       snapshot.id,
-      snapshot.createdAt,
-      JSON.stringify(snapshot)
+      snapshot.createdAt || new Date().toISOString(),
+      encryptEnvelope(snapshot, `snapshots:${snapshot.id}`)
     );
   },
   replaceAllData(centers, children, attendance = []) {
@@ -321,7 +594,7 @@ module.exports = {
         db.run(
           'INSERT OR REPLACE INTO centers (id, data, updated_at) VALUES (?, ?, ?)',
           c.id,
-          JSON.stringify(c),
+          encryptEnvelope(c, `centers:${c.id}`),
           c.updatedAt || new Date().toISOString()
         );
       }
@@ -329,9 +602,9 @@ module.exports = {
         db.run(
           'INSERT OR REPLACE INTO children (id, center_id, child_code, data, updated_at) VALUES (?, ?, ?, ?, ?)',
           ch.id,
-          ch.centerId,
-          ch.childCode,
-          JSON.stringify(ch),
+          blindToken(ch.centerId || ''),
+          blindToken(ch.childCode || ''),
+          encryptEnvelope(ch, `children:${ch.id}`),
           ch.updatedAt || new Date().toISOString()
         );
       }
@@ -339,9 +612,9 @@ module.exports = {
         db.run(
           'INSERT OR REPLACE INTO attendance (id, center_id, date, data, updated_at) VALUES (?, ?, ?, ?, ?)',
           att.id,
-          att.centerId,
-          att.date,
-          JSON.stringify(att),
+          blindToken(att.centerId || ''),
+          blindToken(att.date || ''),
+          encryptEnvelope(att, `attendance:${att.id}`),
           att.updatedAt || new Date().toISOString()
         );
       }

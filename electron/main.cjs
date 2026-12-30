@@ -172,6 +172,12 @@ app.whenReady().then(() => {
     }
     return db.replaceAllData(centers, children, Array.isArray(attendance) ? attendance : []);
   });
+  ipcMain.handle('bnis:getEncryptionStatus', () => db.getEncryptionStatus());
+  ipcMain.handle('bnis:getVaultMeta', () => db.getVaultMeta());
+  ipcMain.handle('bnis:saveVaultMeta', (_e, meta) => {
+    assertValidObject(meta, 'vaultMeta');
+    return db.saveVaultMeta(meta);
+  });
 
   // Safe HTTPS-only System Update Checker (defaults to built-in GitHub Releases feed)
   ipcMain.handle('bnis:checkForUpdates', async (_e, feedUrl) => {

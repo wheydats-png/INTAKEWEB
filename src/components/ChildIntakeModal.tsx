@@ -14,7 +14,6 @@ import {
   duplicateReasonLabel,
   findDuplicateChildren,
   formatAgeHuman,
-  formatDswdDate,
   formatIntakeFullName,
   generateChildCode,
   generateId,
@@ -22,6 +21,7 @@ import {
   validateMiddleName,
 } from '../utils/formatters';
 import { evaluateStage, formatZScore, whoSeverityClasses } from '../utils/whoGrowth';
+import { DswdDateInput } from './DswdDateInput';
 
 interface ChildIntakeModalProps {
   center: Center;
@@ -315,18 +315,13 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
-          <label className={labelCls}>Date of Weighing</label>
-          <input
-            type="date"
+          <label className={labelCls}>Date of Weighing (MMMM/DD/YYYY)</label>
+          <DswdDateInput
             value={entry.date}
-            onChange={(e) => setEntry((prev) => ({ ...prev, date: e.target.value }))}
-            className={`${inputCls} font-mono-num`}
+            onChange={(iso) => setEntry((prev) => ({ ...prev, date: iso }))}
+            placeholder="MMMM/DD/YYYY"
+            ariaLabel={`${title} date`}
           />
-          {entry.date && (
-            <p className="mt-1 text-[11px] font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">
-              Sheet: {formatDswdDate(entry.date)}
-            </p>
-          )}
         </div>
         <div>
           <label className={labelCls}>Height / Length (cm)</label>
@@ -612,18 +607,13 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
                 </div>
 
                 <div>
-                  <label className={labelCls}>Date of Birth *</label>
-                  <input
-                    type="date"
+                  <label className={labelCls}>Date of Birth (MMMM/DD/YYYY) *</label>
+                  <DswdDateInput
                     value={dob}
-                    onChange={(e) => setDob(e.target.value)}
-                    className={`${inputCls} font-mono-num`}
+                    onChange={setDob}
+                    placeholder="MMMM/DD/YYYY"
+                    ariaLabel="Child Date of Birth"
                   />
-                  {dob && (
-                    <p className="mt-1 text-[11px] font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">
-                      Sheet format: {formatDswdDate(dob)}
-                    </p>
-                  )}
                 </div>
 
                 <div>
@@ -1079,18 +1069,17 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
                     >
                       <option value="NONE">No Referral Needed</option>
                       <option value="PENDING">Pending Referral</option>
-                      <option value="REFERRED_RHU">Referred to RHU / BHS</option>
-                      <option value="UNDER_MONITORING">Under BNS / RHU Monitoring</option>
-                      <option value="RECOVERED">Recovered / Discharged</option>
+                      <option value="UNDER_CARE">Under BHS / RHU Care</option>
+                      <option value="RECOVERED">Recovered / Normalized</option>
                     </select>
                   </div>
                   <div>
-                    <label className={labelCls}>Referral / Follow-Up Date</label>
-                    <input
-                      type="date"
+                    <label className={labelCls}>Referral Date (MMMM/DD/YYYY)</label>
+                    <DswdDateInput
                       value={referralDate}
-                      onChange={(e) => setReferralDate(e.target.value)}
-                      className={`${inputCls} font-mono-num`}
+                      onChange={setReferralDate}
+                      placeholder="MMMM/DD/YYYY"
+                      ariaLabel="Referral Follow-Up Date"
                     />
                   </div>
                   <div>
