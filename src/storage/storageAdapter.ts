@@ -61,6 +61,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoDailySnapshotEnabled: true,
   lastAutoSnapshotDate: null,
   helpLanguage: 'en',
+  privacyAgreementAccepted: false,
+  privacyAgreementVersion: null,
+  privacyAcceptedAt: null,
+  privacyAcceptedBy: null,
   schemaVersion: DB_VERSION,
 };
 

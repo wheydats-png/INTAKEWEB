@@ -1,0 +1,61 @@
+BNIS INTAKE — DATA PRIVACY & CONFIDENTIALITY AGREEMENT
+REPUBLIC ACT NO. 10173 (DATA PRIVACY ACT OF 2012 OF THE PHILIPPINES)
+DSWD FIELD OFFICE XII — SUPPLEMENTARY FEEDING PROGRAM (SFP CY 2026)
+====================================================================
+Agreement Version: RA-10173-v1.0
+
+1. PURPOSE & LEGAL BASIS
+   This Data Privacy & Confidentiality Agreement governs the lawful,
+   offline collection, encoding, storage, and reporting of Personal
+   Information and Sensitive Personal Information (SPI) of minor
+   beneficiaries (ages 2 to 5) and their parents/guardians enrolled
+   under the DSWD Field Office XII Supplementary Feeding Program (SFP),
+   pursuant to Republic Act No. 10173 (Data Privacy Act of 2012), its
+   Implementing Rules and Regulations (IRR), and issuances of the
+   National Privacy Commission (NPC).
+
+2. CATEGORIES OF DATA PROCESSED
+   - Child Beneficiary Information: Full name, sex, date of birth,
+     PhilSys Number (PSN), beneficiary category, disability status,
+     health & immunization indicators (deworming, Vitamin A, allergies,
+     medical conditions), and WHO anthropometric measurements (Baseline,
+     Midline 90-day, and Endline 180-day height, weight, and Z-scores).
+   - Parent / Guardian & Household Information: Full name, sex, PhilSys
+     PSN, source of income, IP affiliation, 4Ps Household Number,
+     disability status, and Parent Effectiveness Service (PES) modules.
+   - Program Operations Data: Daily 120-day feeding attendance records,
+     RHU/BHS nutritional referrals, and local operator audit logs.
+
+3. STRICT OFFLINE STORAGE & TECHNICAL SECURITY SAFEGUARDS
+   - Zero Unauthorized Cloud Transmission: All beneficiary records remain
+     strictly offline on this authorized workstation. The software does
+     not transmit beneficiary PII to external servers.
+   - Encryption at Rest: Records, snapshots, and audit logs are protected
+     using per-record AES-256-GCM authenticated encryption with Windows
+     DPAPI key sealing and optional zero-knowledge Master Vault Passphrase.
+   - Portable Backups: USB/offline backups must be exported using the
+     AES-256-GCM encrypted vault format (.bnis.json) whenever transferred
+     between workstations or submitted to C/MSWDO / DSWD Field Office XII.
+
+4. AUTHORIZED OPERATOR OBLIGATIONS
+   By accepting this Agreement, the workstation operator undertakes to:
+   a) Process beneficiary records strictly for official DSWD SFP CY 2026
+      intake, nutritional monitoring, BNIS portal encoding, and LGU/DSWD
+      consolidation.
+   b) Confirm that parent/guardian informed consent is obtained prior to
+      encoding minor beneficiaries' personal and health information.
+   c) Safeguard this workstation using a 4-Digit PIN or Master Vault
+      Passphrase, log out when unattended, and store printed masterlists
+      and USB backups in locked, authorized custody.
+   d) Never disclose, publish, photograph, or distribute beneficiary
+      masterlists, PhilSys PSNs, or health data to unauthorized parties.
+   e) Immediately report any lost laptop, lost USB flash drive, or
+      suspected data breach to the C/MSWDO and DSWD Field Office XII
+      Data Protection Officer (DPO).
+
+5. RIGHTS OF DATA SUBJECTS (PARENTS / GUARDIANS)
+   Parents and legal guardians retain the right under RA 10173 to be
+   informed, to access and verify their child's encoded profile, to
+   request correction of inaccurate entries, and to raise privacy
+   concerns with the assigned Child Development Worker (CDW), C/MSWDO,
+   or DSWD Field Office XII Data Protection Officer.

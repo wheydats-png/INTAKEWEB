@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import licenseDocRaw from '../../electron/assets/docs/LICENSE.txt?raw';
+import privacyDocRaw from '../../electron/assets/docs/DATA-PRIVACY-AGREEMENT.txt?raw';
 import readmeDocRaw from '../../electron/assets/docs/README-INSTALLATION.txt?raw';
 import securityDocRaw from '../../electron/assets/docs/SECURITY-AND-ENCRYPTION.txt?raw';
 import thirdPartyDocRaw from '../../electron/assets/docs/THIRD-PARTY-LICENSES.txt?raw';
@@ -21,9 +22,14 @@ interface PackageResourcesPanelProps {
   onNotify: (msg: string) => void;
 }
 
-type DocId = 'license' | 'third-party' | 'security' | 'readme';
+type DocId = 'privacy' | 'license' | 'third-party' | 'security' | 'readme';
 
 const BUNDLED_DOCS: Record<DocId, { name: string; label: string; content: string }> = {
+  privacy: {
+    name: 'DATA-PRIVACY-AGREEMENT.txt',
+    label: 'Data Privacy & Confidentiality Agreement (RA 10173)',
+    content: privacyDocRaw,
+  },
   license: {
     name: 'LICENSE.txt',
     label: 'Official Software License (DSWD XII)',
@@ -86,6 +92,7 @@ export const PackageResourcesPanel: React.FC<PackageResourcesPanelProps> = ({
       | 'third-party-licenses'
       | 'security-doc'
       | 'readme-doc'
+      | 'privacy-doc'
   ) => {
     if (!window.bnisDesktop?.openSystemLocation) {
       onNotify(
@@ -189,9 +196,18 @@ export const PackageResourcesPanel: React.FC<PackageResourcesPanelProps> = ({
     id: DocId;
     name: string;
     label: string;
-    openTarget: 'license-file' | 'third-party-licenses' | 'security-doc' | 'readme-doc';
+    openTarget: 'privacy-doc' | 'license-file' | 'third-party-licenses' | 'security-doc' | 'readme-doc';
     sizeBytes: number;
   }[] = [
+    {
+      id: 'privacy',
+      name: 'DATA-PRIVACY-AGREEMENT.txt',
+      label: 'Data Privacy & Confidentiality Agreement (RA 10173)',
+      openTarget: 'privacy-doc',
+      sizeBytes:
+        pkgInfo?.licenseFiles.find((d) => d.id === 'privacy')?.sizeBytes ||
+        BUNDLED_DOCS.privacy.content.length,
+    },
     {
       id: 'license',
       name: 'LICENSE.txt',

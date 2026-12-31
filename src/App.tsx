@@ -24,6 +24,7 @@ import {
   QrCode,
   RotateCcw,
   Settings,
+  ShieldCheck,
   Sun,
   User,
   X,
@@ -37,6 +38,10 @@ import { CenterRosterView } from './components/CenterRosterView';
 import { ChildIntakeModal } from './components/ChildIntakeModal';
 import { CompletenessAuditModal } from './components/CompletenessAuditModal';
 import { DashboardView } from './components/DashboardView';
+import {
+  CURRENT_PRIVACY_AGREEMENT_VERSION,
+  DataPrivacyAgreementModal,
+} from './components/DataPrivacyAgreementModal';
 import { DocumentStudioView } from './components/DocumentStudioView';
 import { ExcelMergeModal } from './components/ExcelMergeModal';
 import { FastBatchEncodingView } from './components/FastBatchEncodingView';
@@ -163,6 +168,7 @@ export default function App() {
   const [auditOpen, setAuditOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [excelMergeOpen, setExcelMergeOpen] = useState(false);
+  const [privacyReviewOpen, setPrivacyReviewOpen] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [toast, setToast] = useState<{ message: string; variant: FeedbackVariant } | null>(null);
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
@@ -1110,6 +1116,33 @@ export default function App() {
     notify('Local recovery snapshot created.');
   };
 
+  const handleAcceptPrivacyAgreement = async (enteredOperatorName: string) => {
+    const resolvedName = enteredOperatorName.trim() || operatorName.trim() || 'Workstation Operator';
+    const acceptedAt = new Date().toISOString();
+    if (enteredOperatorName.trim()) {
+      setOperatorName(enteredOperatorName.trim());
+      try {
+        localStorage.setItem('bnis_active_operator', enteredOperatorName.trim());
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    await handleUpdateSettings({
+      privacyAgreementAccepted: true,
+      privacyAgreementVersion: CURRENT_PRIVACY_AGREEMENT_VERSION,
+      privacyAcceptedAt: acceptedAt,
+      privacyAcceptedBy: resolvedName,
+    });
+    await recordAuditLog({
+      action: 'SESSION',
+      entityType: 'SYSTEM',
+      entityId: `dpa-${CURRENT_PRIVACY_AGREEMENT_VERSION}`,
+      entityLabel: 'Data Privacy Agreement (RA 10173)',
+      summary: `Accepted RA 10173 Data Privacy & Confidentiality Agreement (${CURRENT_PRIVACY_AGREEMENT_VERSION}) as ${resolvedName}`,
+    });
+    notify('Data Privacy Agreement (RA 10173) accepted and recorded in the offline Audit Log.', 'success');
+  };
+
   // Loading Splash
   if (loading) {
     return (
@@ -1144,12 +1177,43 @@ export default function App() {
   // Workstation Signed-Out Gate (when user logs out without Passphrase/PIN enabled)
   if (sessionLoggedOut) {
     return (
-      <WorkstationLoginScreen
-        appVersion={appVersion}
-        customLogoDataUrl={settings.customLogoDataUrl}
-        initialOperatorName={operatorName}
-        onSignIn={handleSignInFromLogout}
-      />
+      <>
+        <WorkstationLoginScreen
+          appVersion={appVersion}
+          customLogoDataUrl={settings.customLogoDataUrl}
+          initialOperatorName={operatorName}
+          onSignIn={handleSignInFromLogout}
+          onViewPrivacyAgreement={() => setPrivacyReviewOpen(true)}
+        />
+        {privacyReviewOpen && (
+          <DataPrivacyAgreementModal
+            mode="review"
+            appVersion={appVersion}
+            acceptedAt={settings.privacyAcceptedAt}
+            acceptedBy={settings.privacyAcceptedBy}
+            acceptedVersion={settings.privacyAgreementVersion}
+            onClose={() => setPrivacyReviewOpen(false)}
+          />
+        )}
+      </>
+    );
+  }
+
+  // First-Time RA 10173 Data Privacy & Confidentiality Agreement Gate
+  const needsPrivacyAcceptance =
+    !settings.privacyAgreementAccepted ||
+    settings.privacyAgreementVersion !== CURRENT_PRIVACY_AGREEMENT_VERSION;
+
+  if (needsPrivacyAcceptance) {
+    return (
+      <div className="min-h-screen bg-[#DCE2EC] dark:bg-[#11161F]">
+        <DataPrivacyAgreementModal
+          mode="gate"
+          appVersion={appVersion}
+          initialOperatorName={operatorName}
+          onAccept={handleAcceptPrivacyAgreement}
+        />
+      </div>
     );
   }
 
@@ -1321,6 +1385,20 @@ export default function App() {
         >
           <BookOpen className="w-3.5 h-3.5 shrink-0 text-[#1E4D8C] dark:text-[#6DA3F5]" />
           {(!sidebarCollapsed || mobile) && <span className="truncate">Help Guide (EN / TL)</span>}
+        </button>
+
+        {/* RA 10173 Data Privacy Agreement Viewer */}
+        <button
+          type="button"
+          onClick={() => {
+            setPrivacyReviewOpen(true);
+            setMobileMenuOpen(false);
+          }}
+          title="Data Privacy & Confidentiality Agreement (RA 10173)"
+          className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-semibold border border-transparent text-[#111824] dark:text-[#ECF2FA] hover:bg-[#DDEAFD] dark:hover:bg-[#243652] hover:border-[#9AA7BA] dark:hover:border-[#35435A] whitespace-nowrap cursor-pointer"
+        >
+          <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-[#3B7A23] dark:text-[#8CD172]" />
+          {(!sidebarCollapsed || mobile) && <span className="truncate">Data Privacy (RA 10173)</span>}
         </button>
 
         {/* Classic JTree Centers Directory */}
@@ -1785,6 +1863,7 @@ export default function App() {
                   summary,
                 })
               }
+              onOpenPrivacyAgreement={() => setPrivacyReviewOpen(true)}
               onNotify={notify}
             />
           )}
@@ -1905,6 +1984,17 @@ export default function App() {
           onClose={() => setExcelMergeOpen(false)}
           onCreateQuickCenter={handleSaveCenter}
           onCommitMerge={handleCommitExcelMerge}
+        />
+      )}
+
+      {privacyReviewOpen && (
+        <DataPrivacyAgreementModal
+          mode="review"
+          appVersion={appVersion}
+          acceptedAt={settings.privacyAcceptedAt}
+          acceptedBy={settings.privacyAcceptedBy}
+          acceptedVersion={settings.privacyAgreementVersion}
+          onClose={() => setPrivacyReviewOpen(false)}
         />
       )}
 

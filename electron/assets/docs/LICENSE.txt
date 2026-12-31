@@ -12,12 +12,16 @@ reporting workflows.
    Social Welfare and Development Offices (C/MSWDO), and Child Development
    Workers (CDWs) for managing Supplementary Feeding Program (SFP) records.
 
-2. DATA PRIVACY & PROTECTION COMPLIANCE (RA 10173)
-   This software processes personal and nutritional information of minor
-   beneficiaries and parents/guardians protected under Republic Act No. 10173
-   (Data Privacy Act of 2012 of the Philippines).
-   - Authorized operators must protect exported backups, printed masterlists,
-     and workstation credentials (4-Digit PIN / Master Vault Passphrase).
+2. DATA PRIVACY AGREEMENT & COMPLIANCE (RA 10173)
+   This software processes personal and sensitive nutritional information of
+   minor beneficiaries and parents/guardians protected under Republic Act
+   No. 10173 (Data Privacy Act of 2012 of the Philippines).
+   - Installing and using this software constitutes agreement to the
+     official Data Privacy & Confidentiality Agreement (see bundled
+     DATA-PRIVACY-AGREEMENT.txt and the in-app RA 10173 Operator Gate).
+   - Authorized operators must obtain parent/guardian informed consent,
+     protect exported backups and printed masterlists, and secure
+     workstation access (4-Digit PIN / Master Vault Passphrase).
    - Local records are encrypted at rest using AES-256-GCM with OS-sealed
      key protection (Windows DPAPI) and optional zero-knowledge PBKDF2-SHA256
      Master Vault Passphrase locking.

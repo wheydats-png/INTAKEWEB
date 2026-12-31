@@ -109,6 +109,10 @@ export interface ChildRecord {
   previousFeedingDays?: number;
   previousCenterName?: string;
 
+  // v1.4.2: RA 10173 Parent / Guardian Data Privacy Consent (strictly additive)
+  dataPrivacyConsent?: boolean;
+  dataPrivacyConsentDate?: string;
+
   createdAt: string;
   updatedAt: string;
 }
@@ -142,6 +146,10 @@ export interface AppSettings {
   autoDailySnapshotEnabled?: boolean;
   lastAutoSnapshotDate?: string | null;
   helpLanguage?: HelpLanguage;
+  privacyAgreementAccepted?: boolean;
+  privacyAgreementVersion?: string | null;
+  privacyAcceptedAt?: string | null;
+  privacyAcceptedBy?: string | null;
   schemaVersion: number;
 }
 
@@ -341,9 +349,10 @@ export interface BnisDesktopBridge {
       | 'third-party-licenses'
       | 'security-doc'
       | 'readme-doc'
+      | 'privacy-doc'
   ) => Promise<{ ok: boolean; path?: string; message?: string }>;
   readLicenseDocument?: (
-    docId: 'license' | 'third-party' | 'security' | 'readme'
+    docId: 'license' | 'third-party' | 'security' | 'readme' | 'privacy'
   ) => Promise<{ ok: boolean; name?: string; label?: string; path?: string; content: string; message?: string }>;
   launchUninstaller?: () => Promise<{ ok: boolean; message: string }>;
   getAuditLogs?: () => Promise<AuditLogEntry[]>;
@@ -377,7 +386,7 @@ export interface DesktopPackageInfo {
     blindedIndexes: boolean;
   };
   licenseFiles: {
-    id: 'license' | 'third-party' | 'security' | 'readme';
+    id: 'license' | 'third-party' | 'security' | 'readme' | 'privacy';
     name: string;
     label: string;
     path: string;

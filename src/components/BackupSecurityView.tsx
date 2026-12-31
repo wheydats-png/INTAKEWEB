@@ -78,6 +78,7 @@ interface BackupSecurityViewProps {
   onLockNow: () => void;
   onLoadSampleCenter: () => void;
   onRecordAuditBackup?: (summary: string) => void;
+  onOpenPrivacyAgreement?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -105,6 +106,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
   onLockNow,
   onLoadSampleCenter,
   onRecordAuditBackup,
+  onOpenPrivacyAgreement,
   onNotify,
 }) => {
   const [storageInfo, setStorageInfo] = useState<{ mode: string; location: string }>({
@@ -1421,6 +1423,47 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
         onRecordAuditBackup={(summary) => onRecordAuditBackup?.(summary)}
         onNotify={onNotify}
       />
+
+      {/* RA 10173 Data Privacy Agreement Compliance Strip */}
+      <section className="java-panel overflow-hidden">
+        <div className="px-4 py-2.5 java-panel-header flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#1E4D8C] dark:text-[#6DA3F5]" />
+            <h3 className="text-sm font-bold text-[#1C1E21] dark:text-[#E4E6EB]">
+              Data Privacy &amp; Confidentiality Agreement (Republic Act No. 10173)
+            </h3>
+          </div>
+          <span className="text-xs font-semibold text-[#3B7A23] dark:text-[#8CD172]">
+            {settings.privacyAgreementAccepted ? 'Accepted & Logged' : 'Pending Acceptance'}
+          </span>
+        </div>
+        <div className="p-4 bg-[#F7F9FC] dark:bg-[#181F2B] flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-[#425066] dark:text-[#B0B8C5] space-y-1">
+            <p className="text-[#1C1E21] dark:text-[#E4E6EB] font-semibold">
+              {settings.privacyAgreementAccepted
+                ? `Accepted by ${settings.privacyAcceptedBy || 'Workstation Operator'} on ${
+                    settings.privacyAcceptedAt
+                      ? new Date(settings.privacyAcceptedAt).toLocaleString()
+                      : 'this workstation'
+                  } (${settings.privacyAgreementVersion || 'RA-10173-v1.0'})`
+                : 'Operator acceptance of the RA 10173 Data Privacy Agreement has not yet been recorded.'}
+            </p>
+            <p>
+              Covers offline handling of minor beneficiary profiles, PhilSys PSNs, WHO nutritional status, and parent/guardian informed consent under the Philippine Data Privacy Act of 2012.
+            </p>
+          </div>
+          {onOpenPrivacyAgreement && (
+            <button
+              type="button"
+              onClick={onOpenPrivacyAgreement}
+              className="inline-flex items-center gap-1.5 java-btn-primary px-3 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              View / Save Privacy Agreement
+            </button>
+          )}
+        </div>
+      </section>
 
       {/* Installed Package, File Path Finder, Resources, Software Licenses & Windows Uninstaller */}
       <PackageResourcesPanel appVersion={appVersion} onNotify={onNotify} />

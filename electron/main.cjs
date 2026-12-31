@@ -240,6 +240,7 @@ function resolvePackageInfo() {
   }
 
   const docDefinitions = [
+    { id: 'privacy', name: 'DATA-PRIVACY-AGREEMENT.txt', label: 'Data Privacy & Confidentiality Agreement (RA 10173)' },
     { id: 'license', name: 'LICENSE.txt', label: 'Official Software License (DSWD XII)' },
     { id: 'third-party', name: 'THIRD-PARTY-LICENSES.txt', label: 'Third-Party Open-Source Licenses' },
     { id: 'security', name: 'SECURITY-AND-ENCRYPTION.txt', label: 'Encryption & Data Privacy Specification' },
@@ -337,12 +338,14 @@ async function openAllowedSystemLocation(target) {
     case 'license-file':
     case 'third-party-licenses':
     case 'security-doc':
-    case 'readme-doc': {
+    case 'readme-doc':
+    case 'privacy-doc': {
       const idMap = {
         'license-file': 'license',
         'third-party-licenses': 'third-party',
         'security-doc': 'security',
         'readme-doc': 'readme',
+        'privacy-doc': 'privacy',
       };
       const doc = pkg.licenseFiles.find((d) => d.id === idMap[target]);
       if (!doc || !doc.exists) {

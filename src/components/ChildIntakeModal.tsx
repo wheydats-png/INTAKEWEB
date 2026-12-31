@@ -127,6 +127,9 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
   const [parentWithDisability, setParentWithDisability] = useState(parentSrc?.parentWithDisability ?? false);
   const [attendedPes, setAttendedPes] = useState(parentSrc?.attendedPes ?? false);
   const [pesModules, setPesModules] = useState<number[]>(parentSrc?.pesModules || []);
+  const [dataPrivacyConsent, setDataPrivacyConsent] = useState<boolean>(
+    initialChild?.dataPrivacyConsent ?? false
+  );
 
   // Step 4 — 3 Stages Only (Baseline, Midline 90d, Endline 180d)
   const [baseline, setBaseline] = useState<WeighingEntry>(
@@ -449,6 +452,10 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
           beneficiaryType === 'TRANSFEREE' && previousCenterName.trim()
             ? previousCenterName.trim()
             : undefined,
+        dataPrivacyConsent,
+        dataPrivacyConsentDate: dataPrivacyConsent
+          ? initialChild?.dataPrivacyConsentDate || todayIsoDate()
+          : undefined,
         createdAt: initialChild?.createdAt || now,
         updatedAt: now,
       };
@@ -1279,6 +1286,24 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
                   />
                 </label>
               </div>
+
+              {/* RA 10173 Parent / Guardian Data Privacy Consent */}
+              <label className="flex items-start gap-3 rounded-lg border border-[#9BB7E0] dark:border-[#2E4B78] bg-[#EBF3FF]/70 dark:bg-[#16253E]/70 px-4 py-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={dataPrivacyConsent}
+                  onChange={(e) => setDataPrivacyConsent(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-[#1E4D8C] shrink-0"
+                />
+                <div className="text-xs leading-relaxed">
+                  <p className="font-bold text-[#133463] dark:text-[#C9DFFF]">
+                    RA 10173 Parent / Guardian Data Privacy Informed Consent Obtained
+                  </p>
+                  <p className="text-[#425066] dark:text-[#A3B0C5] mt-0.5">
+                    Confirms that the parent/guardian consented to encoding this child&apos;s personal, PhilSys PSN, household, and WHO nutritional records strictly for DSWD Region XII SFP CY 2026 monitoring.
+                  </p>
+                </div>
+              </label>
 
               {/* PES Modules 1-13 Multi-Select */}
               <div className="pt-2 border-t border-[#CBD5E4] dark:border-[#2D394D]">

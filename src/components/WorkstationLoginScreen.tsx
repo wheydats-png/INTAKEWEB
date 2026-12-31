@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LogIn, ShieldCheck, Shield, User } from 'lucide-react';
+import { FileCheck2, LogIn, ShieldCheck, Shield, User } from 'lucide-react';
 import { BatangNutriCareLogo } from './BatangNutriCareLogo';
 
 interface WorkstationLoginScreenProps {
@@ -7,6 +7,7 @@ interface WorkstationLoginScreenProps {
   customLogoDataUrl: string | null;
   initialOperatorName: string;
   onSignIn: (operatorName: string, openSecuritySettings?: boolean) => void;
+  onViewPrivacyAgreement?: () => void;
 }
 
 export const WorkstationLoginScreen: React.FC<WorkstationLoginScreenProps> = ({
@@ -14,6 +15,7 @@ export const WorkstationLoginScreen: React.FC<WorkstationLoginScreenProps> = ({
   customLogoDataUrl,
   initialOperatorName,
   onSignIn,
+  onViewPrivacyAgreement,
 }) => {
   const [operatorName, setOperatorName] = useState(initialOperatorName);
 
@@ -84,6 +86,16 @@ export const WorkstationLoginScreen: React.FC<WorkstationLoginScreenProps> = ({
             >
               Sign In &amp; Setup 4-Digit PIN / Vault Passphrase
             </button>
+            {onViewPrivacyAgreement && (
+              <button
+                type="button"
+                onClick={onViewPrivacyAgreement}
+                className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#1E4D8C] dark:text-[#6DA3F5] hover:underline pt-1 cursor-pointer"
+              >
+                <FileCheck2 className="w-3.5 h-3.5" />
+                View Data Privacy Agreement (Republic Act No. 10173)
+              </button>
+            )}
           </div>
         </div>
       </div>
