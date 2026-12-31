@@ -93,21 +93,28 @@ export const VaultUnlockScreen: React.FC<VaultUnlockScreenProps> = ({ onUnlock }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#F2F5FA] dark:bg-[#11161F] p-6">
-      <div className="w-full max-w-md rounded-2xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] p-8 space-y-6">
+    <div className="min-h-screen flex items-center justify-center bg-[#DCE2EC] dark:bg-[#11161F] p-4 sm:p-6">
+      <div className="w-full max-w-md java-panel shadow-xl overflow-hidden">
+        <div className="px-4 py-2.5 java-dialog-titlebar flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <Lock className="w-4 h-4 shrink-0" />
+            <span>BNIS Intake — Encrypted Vault Login</span>
+          </div>
+        </div>
+        <div className="p-6 sm:p-7 space-y-5 bg-[#F7F9FC] dark:bg-[#181F2B]">
         <div className="flex justify-center">
           <BatangNutriCareLogo customLogoDataUrl={null} compact />
         </div>
 
         <div className="text-center space-y-1.5">
-          <div className="inline-flex items-center gap-2 text-sm font-bold text-[#141923] dark:text-[#EDF2FA]">
-            <Lock className="w-4 h-4 text-[#2962B2] dark:text-[#8FB8FF]" />
+          <div className="inline-flex items-center gap-2 text-sm font-bold text-[#1C1E21] dark:text-[#E4E6EB]">
+            <Lock className="w-4 h-4 text-[#1E4D8C] dark:text-[#6DA3F5]" />
             <span>Encrypted Data Vault Locked</span>
           </div>
-          <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] leading-relaxed">
-            All centers, child profiles, PhilSys PSNs, and feeding logs are deeply encrypted with{' '}
-            <span className="font-mono-num font-semibold text-[#141923] dark:text-[#EDF2FA]">AES-256-GCM</span>.
-            Enter your Master Vault Passphrase to decrypt this session.
+          <p className="text-xs text-[#556070] dark:text-[#B0B8C5] leading-relaxed">
+            All centers, child profiles, PhilSys PSNs, and feeding logs are encrypted with{' '}
+            <span className="font-mono-num font-semibold text-[#1C1E21] dark:text-[#E4E6EB]">AES-256-GCM</span>.
+            Enter your Master Vault Passphrase to unlock this session.
           </p>
         </div>
 
@@ -165,6 +172,7 @@ export const VaultUnlockScreen: React.FC<VaultUnlockScreenProps> = ({ onUnlock }
         <div className="pt-3 border-t border-[#CBD5E4]/70 dark:border-[#2D394D] flex items-center justify-center gap-2 text-[11px] text-[#4B5669] dark:text-[#9AA7BC]">
           <ShieldCheck className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B] shrink-0" />
           <span>Zero-knowledge key stays in memory only · PBKDF2-SHA256 (310,000 rounds)</span>
+        </div>
         </div>
       </div>
     </div>

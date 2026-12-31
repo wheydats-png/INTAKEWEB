@@ -13,7 +13,7 @@ import {
   FileText,
   HardDrive,
   LayoutDashboard,
-  Lock,
+  LogOut,
   Menu,
   Moon,
   PanelLeftClose,
@@ -23,6 +23,7 @@ import {
   RotateCcw,
   Settings,
   Sun,
+  User,
   X,
 } from 'lucide-react';
 import { BackupSecurityView } from './components/BackupSecurityView';
@@ -51,6 +52,7 @@ import {
 } from './components/StatusFeedback';
 import { RollForwardModal } from './components/RollForwardModal';
 import { VaultUnlockScreen } from './components/VaultUnlockScreen';
+import { WorkstationLoginScreen } from './components/WorkstationLoginScreen';
 import { buildSampleRegion12Center } from './data/sampleCenter';
 import { DEFAULT_SETTINGS, storageAdapter } from './storage/storageAdapter';
 import {
@@ -104,6 +106,14 @@ export default function App() {
   const [vaultStatus, setVaultStatus] = useState<VaultStatusInfo | null>(null);
   const [vaultLocked, setVaultLocked] = useState(false);
   const [pinUnlocked, setPinUnlocked] = useState(false);
+  const [sessionLoggedOut, setSessionLoggedOut] = useState(false);
+  const [operatorName, setOperatorName] = useState<string>(() => {
+    try {
+      return localStorage.getItem('bnis_active_operator') || '';
+    } catch {
+      return '';
+    }
+  });
 
   const [appVersion, setAppVersion] = useState<string>(APP_VERSION);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -673,6 +683,71 @@ export default function App() {
     setVaultLocked(true);
   };
 
+  const executeLogout = () => {
+    setCenterModalState({ open: false, editing: null });
+    setChildModalState({
+      open: false,
+      editing: null,
+      siblingTemplate: null,
+      defaultType: 'ORIGINAL',
+      initialStep: 1,
+    });
+    setRollForwardCenter(null);
+    setReEnrollOpen(false);
+    setHelpOpen(false);
+    setAuditOpen(false);
+    setQrOpen(false);
+    setMobileMenuOpen(false);
+    setActiveCenterId(null);
+    setView('DASHBOARD');
+
+    if (vaultStatus?.passphraseEnabled) {
+      handleLockVaultNow();
+    } else if (settings.pinEnabled && settings.pinHash && settings.pinSalt) {
+      setPinUnlocked(false);
+    } else {
+      setSessionLoggedOut(true);
+    }
+  };
+
+  const handleRequestLogout = () => {
+    const logoutMsg = vaultStatus?.passphraseEnabled
+      ? 'This will lock your AES-256 encrypted vault, clear active data from memory, and return to the Vault Unlock screen.'
+      : settings.pinEnabled && settings.pinHash && settings.pinSalt
+        ? 'This will end your active session and lock the workstation with your 4-Digit PIN.'
+        : 'This will end your current session and return to the Workstation Sign-In screen. All saved records stay safely encrypted on this device.';
+
+    setConfirmDialog({
+      title: 'Logout from BNIS Intake?',
+      message: logoutMsg,
+      confirmLabel: 'Logout Now',
+      danger: true,
+      onConfirm: () => {
+        executeLogout();
+      },
+    });
+  };
+
+  const handleSignInFromLogout = (name: string, openSecuritySettings = false) => {
+    setOperatorName(name);
+    try {
+      if (name) {
+        localStorage.setItem('bnis_active_operator', name);
+      } else {
+        localStorage.removeItem('bnis_active_operator');
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    setSessionLoggedOut(false);
+    if (openSecuritySettings) {
+      setView('BACKUP');
+      notify('Signed in. You can enable a 4-Digit PIN or Master Vault Passphrase below.', 'info');
+    } else {
+      notify(name ? `Signed in as ${name}.` : 'Signed in to BNIS Intake.', 'success');
+    }
+  };
+
   const handleEnablePassphraseVault = async (passphrase: string) => {
     const res = await storageAdapter.enablePassphraseVault(passphrase);
     if (res.ok) {
@@ -774,6 +849,18 @@ export default function App() {
     );
   }
 
+  // Workstation Signed-Out Gate (when user logs out without Passphrase/PIN enabled)
+  if (sessionLoggedOut) {
+    return (
+      <WorkstationLoginScreen
+        appVersion={appVersion}
+        customLogoDataUrl={settings.customLogoDataUrl}
+        initialOperatorName={operatorName}
+        onSignIn={handleSignInFromLogout}
+      />
+    );
+  }
+
   const hasPendingUpdate =
     updateState?.status === 'update-available' || updateState?.status === 'pwa-ready';
 
@@ -804,9 +891,9 @@ export default function App() {
   })();
 
   const renderSidebarNav = (mobile = false) => (
-    <div className="flex flex-col h-full">
-      {/* Brand Wordmark */}
-      <div className="h-14 px-4 border-b border-[#CBD5E4] dark:border-[#2D394D] flex items-center justify-between gap-2 shrink-0">
+    <div className="flex flex-col h-full bg-[#EDF1F7] dark:bg-[#181F2B] select-none">
+      {/* Classic Explorer Panel Header */}
+      <div className="h-11 px-3 java-dialog-titlebar flex items-center justify-between gap-2 shrink-0">
         {(!sidebarCollapsed || mobile) && (
           <button
             type="button"
@@ -814,10 +901,10 @@ export default function App() {
               setView('DASHBOARD');
               setMobileMenuOpen(false);
             }}
-            className="flex items-center gap-2 text-base font-bold tracking-tight text-[#2962B2] dark:text-[#8FB8FF] whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-2 text-xs font-bold tracking-tight text-white whitespace-nowrap cursor-pointer"
           >
             <span>BNIS Intake</span>
-            <span className="text-[10px] font-mono-num font-semibold text-[#4B5669] dark:text-[#9AA7BC]">
+            <span className="text-[10px] font-mono-num font-semibold text-white/80">
               v{appVersion}
             </span>
           </button>
@@ -826,7 +913,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
-            className="p-1.5 rounded-lg text-[#4B5669] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] cursor-pointer"
+            className="p-1 text-white/85 hover:text-white hover:bg-white/10 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -834,19 +921,24 @@ export default function App() {
           <button
             type="button"
             onClick={() => setSidebarCollapsed((c) => !c)}
-            className="p-1.5 rounded-lg text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] cursor-pointer"
-            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="p-1 text-white/85 hover:text-white hover:bg-white/10 cursor-pointer"
+            title={sidebarCollapsed ? 'Expand Explorer Panel' : 'Collapse Explorer Panel'}
           >
             {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
           </button>
         )}
       </div>
 
-      {/* Main Navigation Links */}
-      <nav className="p-3 space-y-1 flex-1 overflow-y-auto">
+      {/* Classic JTree Navigation Menu */}
+      <nav className="p-2 space-y-0.5 flex-1 overflow-y-auto">
+        {(!sidebarCollapsed || mobile) && (
+          <div className="px-2 py-1 text-[10px] font-bold text-[#425066] dark:text-[#9AA8BE] border-b border-[#BCC6D6] dark:border-[#2B364A] mb-1">
+            System Modules
+          </div>
+        )}
         {(
           [
-            { id: 'DASHBOARD', label: 'Centers Dashboard', icon: LayoutDashboard },
+            { id: 'DASHBOARD', label: 'Centers Table', icon: LayoutDashboard },
             { id: 'LGU_REPORTS', label: 'LGU Reports', icon: BarChart3 },
             { id: 'DOCUMENT_STUDIO', label: 'Document Studio', icon: FileText },
             { id: 'BACKUP', label: 'Settings & Security', icon: Settings },
@@ -863,24 +955,26 @@ export default function App() {
                 setMobileMenuOpen(false);
               }}
               title={item.label}
-              className={`w-full flex items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
                 active
-                  ? 'bg-[#DCE9FF] text-[#0A2454] dark:bg-[#1A335C] dark:text-[#DCE9FF]'
-                  : 'text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] hover:text-[#141923] dark:hover:text-white'
+                  ? 'bg-[#1E4D8C] text-white border-[#133463] dark:bg-[#234C8A] dark:border-[#3A6CB5]'
+                  : 'border-transparent text-[#111824] dark:text-[#ECF2FA] hover:bg-[#DDEAFD] dark:hover:bg-[#243652] hover:border-[#9AA7BA] dark:hover:border-[#35435A]'
               }`}
             >
-              <span className="flex items-center gap-2.5 min-w-0">
-                <Icon className="w-4 h-4 shrink-0" />
+              <span className="flex items-center gap-2 min-w-0">
+                <Icon className="w-3.5 h-3.5 shrink-0" />
                 {(!sidebarCollapsed || mobile) && <span className="truncate">{item.label}</span>}
               </span>
               {item.id === 'BACKUP' && hasPendingUpdate && (!sidebarCollapsed || mobile) && (
-                <span className="text-[10px] font-bold text-[#6B9E2E] dark:text-[#A8D96B] shrink-0">
+                <span className="text-[10px] font-bold text-[#E1F2CC] bg-[#4D7C1F] px-1.5 py-0.5 shrink-0">
                   Update
                 </span>
               )}
             </button>
           );
         })}
+
+        <div className="my-1.5 border-t border-[#BCC6D6] dark:border-[#2B364A]" />
 
         {/* Quick Global QR Scanner */}
         <button
@@ -890,9 +984,9 @@ export default function App() {
             setMobileMenuOpen(false);
           }}
           title="Scan Student QR / Barcode"
-          className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] hover:text-[#141923] dark:hover:text-white whitespace-nowrap cursor-pointer"
+          className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-semibold border border-transparent text-[#111824] dark:text-[#ECF2FA] hover:bg-[#DDEAFD] dark:hover:bg-[#243652] hover:border-[#9AA7BA] dark:hover:border-[#35435A] whitespace-nowrap cursor-pointer"
         >
-          <QrCode className="w-4 h-4 shrink-0 text-[#6B9E2E] dark:text-[#A8D96B]" />
+          <QrCode className="w-3.5 h-3.5 shrink-0 text-[#4D7C1F] dark:text-[#98CE5B]" />
           {(!sidebarCollapsed || mobile) && <span className="truncate">QR Weighing Scanner</span>}
         </button>
 
@@ -904,19 +998,20 @@ export default function App() {
             setMobileMenuOpen(false);
           }}
           title="CDW Quick-Start Help Guide (English / Tagalog)"
-          className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] hover:text-[#141923] dark:hover:text-white whitespace-nowrap cursor-pointer"
+          className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-semibold border border-transparent text-[#111824] dark:text-[#ECF2FA] hover:bg-[#DDEAFD] dark:hover:bg-[#243652] hover:border-[#9AA7BA] dark:hover:border-[#35435A] whitespace-nowrap cursor-pointer"
         >
-          <BookOpen className="w-4 h-4 shrink-0 text-[#2962B2] dark:text-[#8FB8FF]" />
+          <BookOpen className="w-3.5 h-3.5 shrink-0 text-[#1E4D8C] dark:text-[#6DA3F5]" />
           {(!sidebarCollapsed || mobile) && <span className="truncate">Help Guide (EN / TL)</span>}
         </button>
 
-        {/* Encoded Centers Quick Switcher */}
+        {/* Classic JTree Centers Directory */}
         {(!sidebarCollapsed || mobile) && centers.length > 0 && (
-          <div className="pt-4 mt-3 border-t border-[#CBD5E4]/70 dark:border-[#2D394D]">
-            <p className="px-3 mb-2 text-[11px] font-semibold text-[#4B5669] dark:text-[#9AA7BC]">
-              Centers ({centers.length})
-            </p>
-            <div className="space-y-1">
+          <div className="pt-2.5 mt-2 border-t border-[#BCC6D6] dark:border-[#2B364A]">
+            <div className="px-2 py-1 mb-1 text-[10px] font-bold text-[#425066] dark:text-[#9AA8BE] bg-[#E2E8F2] dark:bg-[#1F2735] border border-[#BCC6D6] dark:border-[#2B364A] flex items-center justify-between">
+              <span>Centers Directory</span>
+              <span className="font-mono-num">{centers.length}</span>
+            </div>
+            <div className="bg-white dark:bg-[#141A24] border border-[#9AA7BA] dark:border-[#2B364A] divide-y divide-[#E2E8F0] dark:divide-[#242F42] max-h-[340px] overflow-y-auto">
               {centers.map((ct) => {
                 const isSelected = activeCenterId === ct.id && isCenterSubView;
                 const cnt = childrenRecords.filter((c) => c.centerId === ct.id).length;
@@ -929,17 +1024,17 @@ export default function App() {
                       setView('ROSTER');
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs transition-colors cursor-pointer ${
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-[#2962B2] text-white font-semibold'
-                        : 'text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735]'
+                        ? 'bg-[#1E4D8C] text-white font-bold'
+                        : 'text-[#111824] dark:text-[#ECF2FA] hover:bg-[#DDEAFD] dark:hover:bg-[#243652]'
                     }`}
                   >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <Building2 className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Building2 className="w-3 h-3 shrink-0 opacity-75" />
                       <span className="truncate">{ct.facilityName}</span>
                     </span>
-                    <span className="font-mono-num text-[11px] opacity-80 shrink-0">{cnt}</span>
+                    <span className="font-mono-num text-[10px] opacity-85 shrink-0">{cnt}</span>
                   </button>
                 );
               })}
@@ -948,48 +1043,54 @@ export default function App() {
         )}
       </nav>
 
-      {/* Bottom Controls: PWA Install, Theme & PIN Lock */}
-      <div className="p-3 border-t border-[#CBD5E4] dark:border-[#2D394D] space-y-2 shrink-0">
+      {/* Bottom Desktop Utility Bar: Operator Tag, PWA Install, Theme & Logout */}
+      <div className="p-2 border-t border-[#9AA7BA] dark:border-[#2B364A] bg-[#E3E8F1] dark:bg-[#151B26] space-y-1.5 shrink-0">
+        {(!sidebarCollapsed || mobile) && operatorName && (
+          <div className="px-2 py-1 border border-[#BCC6D6] dark:border-[#2B364A] bg-white/80 dark:bg-[#181F2B] flex items-center gap-1.5 text-xs text-[#1C1E21] dark:text-[#E4E6EB]">
+            <User className="w-3.5 h-3.5 shrink-0 text-[#1E4D8C] dark:text-[#6DA3F5]" />
+            <span className="truncate font-medium">{operatorName}</span>
+          </div>
+        )}
+
         {(!sidebarCollapsed || mobile) && <PWAInstallButton compact />}
 
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => void handleUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
-            className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] py-1.5 px-2 text-xs font-medium text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] cursor-pointer"
+            className="flex-1 flex items-center justify-center gap-1.5 java-btn py-1.5 px-2 text-xs font-semibold cursor-pointer"
             title="Toggle Light / Dark Theme"
           >
             {settings.theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             {(!sidebarCollapsed || mobile) && <span>{settings.theme === 'dark' ? 'Light' : 'Dark'}</span>}
           </button>
 
-          {(vaultStatus?.passphraseEnabled || settings.pinEnabled) && (
-            <button
-              type="button"
-              onClick={() => {
-                if (vaultStatus?.passphraseEnabled) {
-                  handleLockVaultNow();
-                } else {
-                  setPinUnlocked(false);
-                }
-              }}
-              className="p-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#2962B2] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] cursor-pointer"
-              title={vaultStatus?.passphraseEnabled ? 'Lock Encrypted Vault' : 'Lock Screen with PIN'}
-            >
-              <Lock className="w-3.5 h-3.5" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleRequestLogout}
+            className="flex-1 flex items-center justify-center gap-1.5 java-btn py-1.5 px-2 text-xs font-semibold text-[#B71C1C] dark:text-[#FF9494] cursor-pointer"
+            title={
+              vaultStatus?.passphraseEnabled
+                ? 'Logout & Lock Encrypted Vault'
+                : settings.pinEnabled
+                  ? 'Logout & Lock with PIN'
+                  : 'Logout from Workstation'
+            }
+          >
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
+            {(!sidebarCollapsed || mobile) && <span>Logout</span>}
+          </button>
         </div>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F2F5FA] dark:bg-[#11161F] text-[#141923] dark:text-[#EDF2FA]">
-      {/* Desktop Left Sidebar */}
+    <div className="min-h-screen flex bg-[#DCE2EC] dark:bg-[#11161F] text-[#111824] dark:text-[#ECF2FA]">
+      {/* Desktop Left Explorer Panel (Classic Java JTree Frame) */}
       <aside
-        className={`no-print hidden lg:flex flex-col border-r border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] shrink-0 transition-all duration-200 sticky top-0 h-screen ${
-          sidebarCollapsed ? 'w-16' : 'w-64'
+        className={`no-print hidden lg:flex flex-col border-r border-[#8E9BAE] dark:border-[#2B364A] bg-[#EDF1F7] dark:bg-[#181F2B] shrink-0 transition-all duration-150 sticky top-0 h-screen ${
+          sidebarCollapsed ? 'w-14' : 'w-60'
         }`}
       >
         {renderSidebarNav(false)}
@@ -1012,18 +1113,18 @@ export default function App() {
 
       {/* Main Content Shell */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Clean Single-Row Top Bar (Breadcrumb + Software Version Awareness + Primary CTA) */}
-        <header className="no-print h-14 px-4 sm:px-6 border-b border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] flex items-center justify-between gap-4 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+        {/* Classic Java Desktop Title / Menu Bar */}
+        <header className="no-print h-11 px-3 sm:px-4 java-dialog-titlebar flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#9AA7BC] cursor-pointer"
+              className="lg:hidden p-1 border border-white/25 text-white hover:bg-white/10 cursor-pointer"
               aria-label="Open navigation menu"
             >
               <Menu className="w-4 h-4" />
             </button>
-            <h1 className="text-sm font-semibold text-[#141923] dark:text-[#EDF2FA] truncate">
+            <h1 className="text-xs sm:text-sm font-bold text-white truncate tracking-tight">
               {breadcrumb}
             </h1>
             <button
@@ -1033,10 +1134,10 @@ export default function App() {
                 void handleCheckForUpdates();
               }}
               title={`BNIS Intake Version ${appVersion} — Click to check for system updates now`}
-              className={`hidden sm:inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-mono-num font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`hidden sm:inline-flex items-center gap-1 border px-2 py-0.5 text-[11px] font-mono-num font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 hasPendingUpdate
-                  ? 'border-[#6B9E2E] bg-[#E1F3C6] text-[#1F3806] dark:bg-[#243812] dark:text-[#E1F3C6]'
-                  : 'border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] text-[#4B5669] dark:text-[#9AA7BC] hover:border-[#2962B2] hover:text-[#2962B2]'
+                  ? 'border-[#A8D96B] bg-[#4D7C1F] text-white'
+                  : 'border-white/30 bg-white/10 text-white/95 hover:bg-white/20'
               }`}
             >
               <span>v{appVersion}</span>
@@ -1048,8 +1149,10 @@ export default function App() {
             </button>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <NetworkSignalIndicator />
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="bg-white/95 dark:bg-[#181F2B] px-2 py-0.5 border border-[#112A52]">
+              <NetworkSignalIndicator />
+            </div>
             {activeCenter && isCenterSubView ? (
               <button
                 type="button"
@@ -1062,7 +1165,7 @@ export default function App() {
                     initialStep: 1,
                   })
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#215195] whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 java-btn-success px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Encode Child (Ctrl+N)
@@ -1071,20 +1174,29 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setCenterModalState({ open: true, editing: null })}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#215195] whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 java-btn-success px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 New Center
               </button>
             )}
+            <button
+              type="button"
+              onClick={handleRequestLogout}
+              title="Logout from BNIS Intake"
+              className="inline-flex items-center gap-1.5 border border-white/30 bg-white/10 hover:bg-[#B71C1C] hover:border-[#FF9494]/60 text-white px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Logout</span>
+            </button>
           </div>
         </header>
 
-        {/* Live Software Update Available Banner */}
+        {/* Live Software Update Available Strip */}
         {hasPendingUpdate && view !== 'BACKUP' && (
-          <div className="no-print px-4 sm:px-6 py-2.5 border-b border-[#6B9E2E]/40 bg-[#E1F3C6]/75 dark:bg-[#243812] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-xs text-[#1F3806] dark:text-[#E1F3C6]">
-              <Download className="w-4 h-4 shrink-0" />
+          <div className="no-print px-3 sm:px-4 py-1.5 border-b border-[#6B9E2E] bg-[#E1F2CC] dark:bg-[#223511] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs text-[#1D3507] dark:text-[#E1F2CC]">
+              <Download className="w-3.5 h-3.5 shrink-0" />
               <span>
                 <strong>
                   {updateState?.status === 'pwa-ready'
@@ -1097,7 +1209,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setView('BACKUP')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#6B9E2E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#5A8726] whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 java-btn-success px-3 py-1 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               Open &amp; Update Now
@@ -1107,32 +1219,32 @@ export default function App() {
 
         {/* Automatic 7-Day Backup Reminder Strip */}
         {showBackupReminder && (
-          <div className="no-print px-4 sm:px-6 py-2.5 border-b border-[#CBD5E4] dark:border-[#2D394D] bg-[#FFF8EB] dark:bg-[#2A2112] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-xs text-[#6E4400] dark:text-[#FFCA6B]">
-              <HardDrive className="w-4 h-4 shrink-0" />
+          <div className="no-print px-3 sm:px-4 py-1.5 border-b border-[#C8A24A] dark:border-[#6B5421] bg-[#FFF6DC] dark:bg-[#2A2112] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs text-[#6E4400] dark:text-[#FFCA6B]">
+              <HardDrive className="w-3.5 h-3.5 shrink-0" />
               <span>
                 <strong>Backup Reminder:</strong>{' '}
                 {settings.lastBackupAt
-                  ? `Last backup was saved on ${new Date(settings.lastBackupAt).toLocaleDateString()}.`
+                  ? `Last backup saved ${new Date(settings.lastBackupAt).toLocaleDateString()}.`
                   : 'No encrypted backup exported yet.'}{' '}
-                Save an encrypted copy to your USB flash drive to keep your center records safe.
+                Save an encrypted copy to your USB flash drive.
               </span>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setView('BACKUP')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#2962B2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#215195] cursor-pointer"
+                className="inline-flex items-center gap-1 java-btn-primary px-2.5 py-1 text-xs font-semibold cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5" />
-                Export Encrypted Backup
+                <Download className="w-3 h-3" />
+                Export Backup
               </button>
               <button
                 type="button"
                 onClick={() =>
                   void handleUpdateSettings({ backupReminderDismissedAt: new Date().toISOString() })
                 }
-                className="rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-3 py-1.5 text-xs font-medium text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] cursor-pointer"
+                className="java-btn px-2.5 py-1 text-xs font-semibold cursor-pointer"
               >
                 Remind in 7 Days
               </button>
@@ -1140,8 +1252,8 @@ export default function App() {
           </div>
         )}
 
-        {/* Active View Viewport */}
-        <main className="flex-1 p-5 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto">
+        {/* Active View Viewport (High-Density Full-Width Desktop Canvas) */}
+        <main className="flex-1 p-3 sm:p-4 w-full">
           {view === 'DASHBOARD' && (
             <DashboardView
               centers={centers}

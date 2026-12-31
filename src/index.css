@@ -2,22 +2,36 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bnis-primary: #2962B2;
-  --bnis-primary-container: #DCE9FF;
-  --bnis-on-primary-container: #0A2454;
-  --bnis-secondary: #6B9E2E;
-  --bnis-secondary-container: #E1F3C6;
-  --bnis-on-secondary-container: #1F3806;
-  --bnis-tertiary: #E05D3C;
-  --bnis-tertiary-container: #FFE0D6;
-  --bnis-on-tertiary-container: #4A1506;
-  --bnis-bg: #F2F5FA;
-  --bnis-surface: #FFFFFF;
-  --bnis-surface-subtle: #F8FAFD;
-  --bnis-text: #141923;
-  --bnis-text-muted: #4B5669;
-  --bnis-outline: #CBD5E4;
-  --bnis-danger: #D32F2F;
+  /* Classic Java Swing / Enterprise Government Desktop Palette */
+  --bnis-primary: #1E4D8C;
+  --bnis-primary-dark: #163B6E;
+  --bnis-primary-container: #D6E6FC;
+  --bnis-on-primary-container: #0C234B;
+  --bnis-secondary: #4D7C1F;
+  --bnis-secondary-container: #E1F2CC;
+  --bnis-on-secondary-container: #1D3507;
+  --bnis-tertiary: #C84B2A;
+  --bnis-tertiary-container: #FCE0D6;
+  --bnis-on-tertiary-container: #4E1607;
+
+  /* Classic Steel Chrome Surfaces */
+  --bnis-bg: #DCE2EC;
+  --bnis-surface: #F7F9FC;
+  --bnis-surface-panel: #EDF1F7;
+  --bnis-surface-subtle: #E6ECF4;
+  --bnis-text: #1C1E21;
+  --bnis-text-muted: #556070;
+  --bnis-outline: #9AA7BA;
+  --bnis-grid-line: #BCC6D6;
+  --bnis-danger: #C62828;
+
+  /* Classic JTable Surface Tokens */
+  --jtable-header-top: #F2F5FA;
+  --jtable-header-bottom: #D9E1EE;
+  --jtable-row-even: #FFFFFF;
+  --jtable-row-odd: #F3F6FB;
+  --jtable-row-hover: #DDEAFD;
+  --jtable-row-selected: #C6DDFB;
 
   /* WHO Semantic Tokens */
   --who-normal-bg: #D8F3E4;
@@ -31,22 +45,33 @@
 }
 
 .dark {
-  --bnis-primary: #8FB8FF;
-  --bnis-primary-container: #1A335C;
-  --bnis-on-primary-container: #DCE9FF;
-  --bnis-secondary: #A8D96B;
-  --bnis-secondary-container: #243812;
-  --bnis-on-secondary-container: #E1F3C6;
-  --bnis-tertiary: #FFA58C;
-  --bnis-tertiary-container: #4E2216;
-  --bnis-on-tertiary-container: #FFE0D6;
+  --bnis-primary: #6DA3F5;
+  --bnis-primary-dark: #152642;
+  --bnis-primary-container: #1B355C;
+  --bnis-on-primary-container: #DCEAFF;
+  --bnis-secondary: #98CE5B;
+  --bnis-secondary-container: #223511;
+  --bnis-on-secondary-container: #E1F2CC;
+  --bnis-tertiary: #FF9E82;
+  --bnis-tertiary-container: #4A2014;
+  --bnis-on-tertiary-container: #FCE0D6;
+
   --bnis-bg: #11161F;
-  --bnis-surface: #19202C;
-  --bnis-surface-subtle: #1F2735;
-  --bnis-text: #EDF2FA;
-  --bnis-text-muted: #9AA7BC;
-  --bnis-outline: #2D394D;
+  --bnis-surface: #181F2B;
+  --bnis-surface-panel: #1F2735;
+  --bnis-surface-subtle: #151B26;
+  --bnis-text: #E4E6EB;
+  --bnis-text-muted: #B0B8C5;
+  --bnis-outline: #35435A;
+  --bnis-grid-line: #2B364A;
   --bnis-danger: #F87171;
+
+  --jtable-header-top: #263042;
+  --jtable-header-bottom: #1C2433;
+  --jtable-row-even: #171D28;
+  --jtable-row-odd: #1C2330;
+  --jtable-row-hover: #243652;
+  --jtable-row-selected: #1E3B68;
 
   --who-normal-bg: #123624;
   --who-normal-text: #7BE0A8;
@@ -60,17 +85,30 @@
 
 @layer base {
   html {
-    font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", Helvetica, Arial, sans-serif;
     background-color: var(--bnis-bg);
     color: var(--bnis-text);
+    font-size: 16px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", Helvetica, Arial, sans-serif;
+    background-color: var(--bnis-bg);
+    color: var(--bnis-text);
+    font-size: 14px;
+    line-height: 1.45;
   }
 
   .dark body {
-    letter-spacing: 0.01em;
+    letter-spacing: 0.005em;
   }
 
   .font-mono-num {
-    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: inherit;
     font-variant-numeric: tabular-nums;
   }
 
@@ -80,8 +118,232 @@
 
   *:focus-visible {
     outline: 2px solid var(--bnis-primary);
-    outline-offset: 2px;
+    outline-offset: 1px;
   }
+
+  /* =====================================================================
+     GLOBAL CLASSIC JAVA SWING / JTABLE LOOK & FEEL
+     Crisp squared corners, visible full-grid spreadsheet borders, beveled
+     table headers, alternating zebra rows, and recessed desktop inputs.
+     ===================================================================== */
+
+  /* Global JTable grid treatment across all data tables in the system */
+  table {
+    border-collapse: collapse;
+    border-spacing: 0;
+    background-color: var(--jtable-row-even);
+  }
+
+  thead tr {
+    background: linear-gradient(180deg, var(--jtable-header-top) 0%, var(--jtable-header-bottom) 100%);
+  }
+
+  thead th {
+    border: 1px solid var(--bnis-grid-line);
+    padding: 0.5rem 0.7rem;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: var(--bnis-text);
+    white-space: nowrap;
+    vertical-align: middle;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  }
+
+  .dark thead th {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  tbody td {
+    border: 1px solid var(--bnis-grid-line);
+    padding: 0.48rem 0.7rem;
+    font-size: 13.5px;
+    line-height: 1.4;
+    vertical-align: middle;
+  }
+
+  tbody tr:nth-child(even) {
+    background-color: var(--jtable-row-odd);
+  }
+
+  tbody tr:nth-child(odd) {
+    background-color: var(--jtable-row-even);
+  }
+
+  tbody tr:hover {
+    background-color: var(--jtable-row-hover);
+  }
+
+  /* Recessed desktop input & select boxes */
+  input[type="text"],
+  input[type="number"],
+  input[type="password"],
+  input[type="date"],
+  input[type="search"],
+  select,
+  textarea {
+    border-radius: 2px;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.07);
+  }
+
+  .dark input[type="text"],
+  .dark input[type="number"],
+  .dark input[type="password"],
+  .dark input[type="date"],
+  .dark input[type="search"],
+  .dark select,
+  .dark textarea {
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  }
+}
+
+/* Classic Java Swing Component Helpers */
+.java-panel {
+  background-color: var(--bnis-surface);
+  border: 1px solid var(--bnis-outline);
+  border-radius: 2px;
+}
+
+.java-panel-header {
+  background: linear-gradient(180deg, var(--jtable-header-top) 0%, var(--jtable-header-bottom) 100%);
+  border-bottom: 1px solid var(--bnis-outline);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.dark .java-panel-header {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.java-toolbar {
+  background: linear-gradient(180deg, #F4F6FA 0%, #E2E7F0 100%);
+  border: 1px solid var(--bnis-outline);
+  border-radius: 2px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+.dark .java-toolbar {
+  background: linear-gradient(180deg, #242D3D 0%, #1B222F 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.java-btn {
+  border-radius: 2px;
+  border: 1px solid var(--bnis-outline);
+  background: linear-gradient(180deg, #FFFFFF 0%, #E5EAF2 100%);
+  color: var(--bnis-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.java-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #F7FAFF 0%, #D6E4F8 100%);
+  border-color: var(--bnis-primary);
+}
+
+.dark .java-btn {
+  background: linear-gradient(180deg, #283347 0%, #1D2534 100%);
+  color: var(--bnis-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.dark .java-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #30405A 0%, #223047 100%);
+  border-color: var(--bnis-primary);
+}
+
+.java-btn-primary {
+  border-radius: 2px;
+  border: 1px solid #133463;
+  background: linear-gradient(180deg, #2B62AD 0%, #1B4887 100%);
+  color: #FFFFFF;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.java-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #336EC0 0%, #215399 100%);
+}
+
+.java-btn-success {
+  border-radius: 2px;
+  border: 1px solid #3A6114;
+  background: linear-gradient(180deg, #68992E 0%, #4E7A1D 100%);
+  color: #FFFFFF;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.java-btn-success:hover:not(:disabled) {
+  background: linear-gradient(180deg, #74A836 0%, #588922 100%);
+}
+
+.java-dialog-titlebar {
+  background: linear-gradient(180deg, #275394 0%, #193A6D 100%);
+  color: #FFFFFF;
+  border-bottom: 1px solid #112A52;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.dark .java-dialog-titlebar {
+  background: linear-gradient(180deg, #1E3A66 0%, #132645 100%);
+  border-bottom: 1px solid #0D1B33;
+}
+
+.java-row-selected {
+  background-color: var(--jtable-row-selected) !important;
+}
+
+/* Crisp squared radius normalization for classic desktop feel (preserves circular switches/spinners) */
+.java-ui .rounded-2xl,
+.java-ui .rounded-xl,
+.java-ui .rounded-lg,
+.java-ui .rounded-md {
+  border-radius: 3px;
+}
+
+.java-ui .rounded-t-xl,
+.java-ui .rounded-t-lg {
+  border-top-left-radius: 3px;
+  border-top-right-radius: 3px;
+}
+
+.java-ui .rounded-b-xl,
+.java-ui .rounded-b-lg {
+  border-bottom-left-radius: 3px;
+  border-bottom-right-radius: 3px;
+}
+
+/* Comfortable readability floor so small badges/labels never feel cramped */
+.java-ui .text-\[10px\] {
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.java-ui .text-\[11px\] {
+  font-size: 12.5px;
+  line-height: 1.38;
+}
+
+/* Classic Desktop Scrollbar */
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bnis-surface-subtle);
+  border-left: 1px solid var(--bnis-grid-line);
+}
+
+::-webkit-scrollbar-thumb {
+  background: #A7B3C6;
+  border: 2px solid var(--bnis-surface-subtle);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #8796AE;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #3A475E;
 }
 
 @media print {

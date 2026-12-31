@@ -587,32 +587,32 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-4 overflow-y-auto">
       <div className="w-full max-w-4xl rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] shadow-2xl my-4 flex flex-col max-h-[92vh]">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-[#CBD5E4] dark:border-[#2D394D] flex items-center justify-between gap-4 shrink-0">
+        {/* Classic Java JDialog Titlebar */}
+        <div className="px-4 py-2.5 java-dialog-titlebar flex items-center justify-between gap-4 shrink-0">
           <div className="min-w-0">
-            <h2 className="text-lg font-bold text-[#141923] dark:text-[#EDF2FA] truncate">
+            <h2 className="text-sm font-bold text-white truncate">
               {isEditing
                 ? `Edit Beneficiary · ${initialChild?.childCode}`
                 : siblingTemplate
                 ? 'Encode Sibling (Parent & PES Pre-filled)'
                 : `New Beneficiary Intake · ${center.facilityName}`}
             </h2>
-            <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
+            <p className="text-[11px] text-white/80">
               Official DSWD Region XII 4-Step Intake · Tab to navigate fields rapidly
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[#4B5669] hover:bg-[#F2F5FA] dark:text-[#9AA7BC] dark:hover:bg-[#263143] cursor-pointer"
+            className="p-1 border border-white/30 text-white hover:bg-white/15 cursor-pointer"
             aria-label="Close intake form"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* 4-Step Progress Bar */}
-        <div className="px-6 py-3 border-b border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0">
+        {/* Classic Java JTabbedPane 4-Step Strip */}
+        <div className="px-3 pt-2 border-b border-[#9AA7BA] dark:border-[#2B364A] bg-[#DCE2EC] dark:bg-[#141A24] grid grid-cols-2 sm:grid-cols-4 gap-1 shrink-0">
           {STEP_LABELS.map((item) => {
             const active = step === item.step;
             const completed = step > item.step;
@@ -629,19 +629,19 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
                   setValidationError(null);
                   setStep(item.step);
                 }}
-                className={`rounded-lg px-3 py-2 text-left border transition-colors cursor-pointer ${
+                className={`px-3 py-1.5 text-left border-t border-l border-r transition-colors cursor-pointer -mb-px ${
                   active
-                    ? 'border-[#2962B2] bg-[#DCE9FF]/60 dark:bg-[#1A335C] text-[#0A2454] dark:text-[#DCE9FF]'
+                    ? 'bg-white dark:bg-[#19202C] border-[#8E9BAE] dark:border-[#35435A] text-[#1E4D8C] dark:text-[#6DA3F5] border-b border-b-white dark:border-b-[#19202C]'
                     : completed
-                    ? 'border-[#6B9E2E]/40 bg-[#E1F3C6]/50 dark:bg-[#243812] text-[#1F3806] dark:text-[#E1F3C6]'
-                    : 'border-transparent text-[#4B5669] dark:text-[#9AA7BC] hover:bg-white dark:hover:bg-[#19202C]'
+                    ? 'bg-[#E1F2CC] dark:bg-[#223511] border-[#8DAE62] dark:border-[#3A5A1C] text-[#1D3507] dark:text-[#E1F2CC]'
+                    : 'bg-[#E5EAF2] dark:bg-[#1E2634] border-[#AEB8C8] dark:border-[#2B364A] text-[#425066] dark:text-[#9AA8BE] hover:bg-[#EFF3FA] dark:hover:bg-[#242E40]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-xs font-bold whitespace-nowrap">{item.title}</span>
                   {completed && <Check className="w-3.5 h-3.5 shrink-0" />}
                 </div>
-                <p className="text-[11px] opacity-80 truncate">{item.subtitle}</p>
+                <p className="text-[10px] opacity-80 truncate">{item.subtitle}</p>
               </button>
             );
           })}

@@ -65,13 +65,13 @@ export const CompletenessAuditModal: React.FC<CompletenessAuditModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
-      <div className="w-full max-w-3xl rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] shadow-2xl flex flex-col max-h-[85vh]">
-        <div className="px-6 py-4 border-b border-[#CBD5E4] dark:border-[#2D394D] flex items-center justify-between">
+      <div className="w-full max-w-3xl border border-[#8E9BAE] dark:border-[#35435A] bg-white dark:bg-[#19202C] shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
+        <div className="px-4 py-2.5 java-dialog-titlebar flex items-center justify-between">
           <div>
-            <h3 className="text-base font-bold text-[#141923] dark:text-[#EDF2FA]">
+            <h3 className="text-sm font-bold text-white">
               BNIS Encoding, NS Data Issues, Duplicate &amp; Sibling Audit · {centerName}
             </h3>
-            <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
+            <p className="text-[11px] text-white/80">
               {issues.length} missing field(s) · {nsAudit.byChild.length} NS data issue(s) ·{' '}
               {duplicates.length} duplicate(s) · {siblings.length} possible sibling/twin link(s)
             </p>
@@ -79,21 +79,21 @@ export const CompletenessAuditModal: React.FC<CompletenessAuditModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[#4B5669] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] cursor-pointer"
+            className="p-1 border border-white/30 text-white hover:bg-white/15 cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Four Clean Audit Tabs */}
-        <div className="px-6 pt-3 border-b border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] flex items-center gap-2 overflow-x-auto">
+        {/* Classic Java JTabbedPane Audit Tabs */}
+        <div className="px-3 pt-2 border-b border-[#9AA7BA] dark:border-[#2B364A] bg-[#DCE2EC] dark:bg-[#141A24] flex items-end gap-1 overflow-x-auto">
           <button
             type="button"
             onClick={() => setTab('missing')}
-            className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-bold border-t border-l border-r whitespace-nowrap cursor-pointer -mb-px ${
               tab === 'missing'
-                ? 'border-[#2962B2] text-[#2962B2] dark:border-[#8FB8FF] dark:text-[#8FB8FF]'
-                : 'border-transparent text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#141923] dark:hover:text-white'
+                ? 'bg-white dark:bg-[#19202C] border-[#8E9BAE] dark:border-[#35435A] text-[#1E4D8C] dark:text-[#6DA3F5] border-b border-b-white dark:border-b-[#19202C]'
+                : 'bg-[#E5EAF2] dark:bg-[#1E2634] border-[#AEB8C8] dark:border-[#2B364A] text-[#425066] dark:text-[#9AA8BE] hover:bg-[#EFF3FA]'
             }`}
           >
             Missing Fields <span className="font-mono-num">({issues.length})</span>
@@ -101,10 +101,10 @@ export const CompletenessAuditModal: React.FC<CompletenessAuditModalProps> = ({
           <button
             type="button"
             onClick={() => setTab('ns_issues')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border-t border-l border-r whitespace-nowrap cursor-pointer -mb-px ${
               tab === 'ns_issues'
-                ? 'border-[#D32F2F] text-[#D32F2F] dark:border-[#FF9494] dark:text-[#FF9494]'
-                : 'border-transparent text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#141923] dark:hover:text-white'
+                ? 'bg-white dark:bg-[#19202C] border-[#8E9BAE] dark:border-[#35435A] text-[#C62828] dark:text-[#FF9494] border-b border-b-white dark:border-b-[#19202C]'
+                : 'bg-[#E5EAF2] dark:bg-[#1E2634] border-[#AEB8C8] dark:border-[#2B364A] text-[#425066] dark:text-[#9AA8BE] hover:bg-[#EFF3FA]'
             }`}
           >
             <Activity className="w-3.5 h-3.5" />
@@ -113,10 +113,10 @@ export const CompletenessAuditModal: React.FC<CompletenessAuditModalProps> = ({
           <button
             type="button"
             onClick={() => setTab('duplicates')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border-t border-l border-r whitespace-nowrap cursor-pointer -mb-px ${
               tab === 'duplicates'
-                ? 'border-[#E05D3C] text-[#E05D3C] dark:border-[#FFA58C] dark:text-[#FFA58C]'
-                : 'border-transparent text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#141923] dark:hover:text-white'
+                ? 'bg-white dark:bg-[#19202C] border-[#8E9BAE] dark:border-[#35435A] text-[#C84B2A] dark:text-[#FF9E82] border-b border-b-white dark:border-b-[#19202C]'
+                : 'bg-[#E5EAF2] dark:bg-[#1E2634] border-[#AEB8C8] dark:border-[#2B364A] text-[#425066] dark:text-[#9AA8BE] hover:bg-[#EFF3FA]'
             }`}
           >
             <Copy className="w-3.5 h-3.5" />
@@ -125,10 +125,10 @@ export const CompletenessAuditModal: React.FC<CompletenessAuditModalProps> = ({
           <button
             type="button"
             onClick={() => setTab('siblings')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border-t border-l border-r whitespace-nowrap cursor-pointer -mb-px ${
               tab === 'siblings'
-                ? 'border-[#0D7A7A] text-[#0D7A7A] dark:border-[#8BE6E4] dark:text-[#8BE6E4]'
-                : 'border-transparent text-[#4B5669] dark:text-[#9AA7BC] hover:text-[#141923] dark:hover:text-white'
+                ? 'bg-white dark:bg-[#19202C] border-[#8E9BAE] dark:border-[#35435A] text-[#0D7A7A] dark:text-[#8BE6E4] border-b border-b-white dark:border-b-[#19202C]'
+                : 'bg-[#E5EAF2] dark:bg-[#1E2634] border-[#AEB8C8] dark:border-[#2B364A] text-[#425066] dark:text-[#9AA8BE] hover:bg-[#EFF3FA]'
             }`}
           >
             <Users className="w-3.5 h-3.5" />

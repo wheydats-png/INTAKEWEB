@@ -250,23 +250,23 @@ export const CenterFormModal: React.FC<CenterFormModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
-      <div className="w-full max-w-3xl rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] shadow-xl my-6">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#CBD5E4] dark:border-[#2D394D]">
+      <div className="w-full max-w-3xl border border-[#8E9BAE] dark:border-[#35435A] bg-white dark:bg-[#19202C] shadow-xl my-6 overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-2.5 java-dialog-titlebar">
           <div>
-            <h2 className="text-lg font-bold text-[#141923] dark:text-[#EDF2FA]">
+            <h2 className="text-sm font-bold text-white">
               {initialCenter ? 'Edit CDC / SNP Facility Header' : 'New CDC / SNP Center (Region XII)'}
             </h2>
-            <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] mt-0.5">
+            <p className="text-[11px] text-white/80">
               Official DSWD Region XII facility profile printed on all intake sheets and summaries
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[#4B5669] hover:bg-[#F2F5FA] dark:text-[#9AA7BC] dark:hover:bg-[#263143] cursor-pointer"
+            className="p-1 border border-white/30 text-white hover:bg-white/15 cursor-pointer"
             aria-label="Close facility form"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 

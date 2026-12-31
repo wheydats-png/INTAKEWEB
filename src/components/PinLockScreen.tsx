@@ -119,17 +119,24 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
   });
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#F2F5FA] dark:bg-[#11161F] p-6">
-      <div className="w-full max-w-sm rounded-2xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] p-8 shadow-lg text-center">
+    <div className="min-h-screen flex items-center justify-center bg-[#DCE2EC] dark:bg-[#11161F] p-4 sm:p-6">
+      <div className="w-full max-w-sm java-panel shadow-xl overflow-hidden text-center">
+        <div className="px-4 py-2.5 java-dialog-titlebar flex items-center justify-between gap-2 text-left">
+          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <Lock className="w-4 h-4 shrink-0" />
+            <span>BNIS Intake — PIN Sign-In</span>
+          </div>
+        </div>
+        <div className="p-6 sm:p-7 bg-[#F7F9FC] dark:bg-[#181F2B]">
         <div className="flex justify-center">
           <BatangNutriCareLogo customLogoDataUrl={customLogoDataUrl} compact />
         </div>
 
-        <div className="mt-6 flex items-center justify-center gap-2 text-sm font-semibold text-[#141923] dark:text-[#EDF2FA]">
-          <Lock className="w-4 h-4 text-[#2962B2] dark:text-[#8FB8FF]" />
+        <div className="mt-5 flex items-center justify-center gap-2 text-sm font-semibold text-[#1C1E21] dark:text-[#E4E6EB]">
+          <Lock className="w-4 h-4 text-[#1E4D8C] dark:text-[#6DA3F5]" />
           <span>Enter 4-Digit Local PIN</span>
         </div>
-        <p className="mt-1 text-xs text-[#4B5669] dark:text-[#9AA7BC]">
+        <p className="mt-1 text-xs text-[#556070] dark:text-[#B0B8C5]">
           Protected beneficiary records on this workstation
         </p>
 
@@ -198,6 +205,7 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
           >
             <Delete className="w-4 h-4" />
           </button>
+        </div>
         </div>
       </div>
     </div>

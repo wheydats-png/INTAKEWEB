@@ -97,6 +97,7 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
   const [search, setSearch] = useState('');
   const [nsFilter, setNsFilter] = useState<NsFilter>('ALL');
   const [openStatusMenuId, setOpenStatusMenuId] = useState<string | null>(null);
+  const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
 
   const feedingSummary = useMemo(
     () => getFacilityFeedingSummary(center, attendanceRecords),
@@ -226,144 +227,148 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
   const activePrintTarget: BeneficiaryType = activeTab === 'ALL' ? 'ORIGINAL' : activeTab;
 
   return (
-    <div className="space-y-6">
-      {/* Center Header Card */}
-      <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-6 py-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            className="mt-0.5 p-2 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] shrink-0 cursor-pointer"
-            title="Back to Centers Dashboard"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h2 className="text-base font-bold text-[#141923] dark:text-[#EDF2FA] truncate">
-                {center.facilityName}
-              </h2>
-              <span className="text-xs font-semibold text-[#2962B2] dark:text-[#8FB8FF]">
-                {center.category}
-              </span>
-              <span className="text-xs font-mono-num text-[#4B5669] dark:text-[#9AA7BC]">
-                · {center.cycleYear}
-              </span>
-              <button
-                type="button"
-                onClick={onEditCenter}
-                className="text-xs font-semibold text-[#2962B2] dark:text-[#8FB8FF] hover:underline cursor-pointer"
-              >
-                Edit Header
-              </button>
+    <div className="space-y-3">
+      {/* Classic Facility Window Header Panel */}
+      <div className="java-panel overflow-hidden">
+        <div className="java-panel-header px-3 py-2 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              className="java-btn p-1.5 shrink-0 cursor-pointer"
+              title="Back to Centers Table"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm font-bold text-[#111824] dark:text-[#ECF2FA] truncate">
+                  {center.facilityName}
+                </h2>
+                <span className="text-xs font-mono-num font-bold text-[#1E4D8C] dark:text-[#6DA3F5]">
+                  [{center.category}]
+                </span>
+                <span className="text-xs font-mono-num text-[#425066] dark:text-[#9AA8BE]">
+                  {center.cycleYear}
+                </span>
+                <button
+                  type="button"
+                  onClick={onEditCenter}
+                  className="text-xs font-semibold text-[#1E4D8C] dark:text-[#6DA3F5] hover:underline cursor-pointer"
+                >
+                  Edit Header
+                </button>
+              </div>
+              <p className="text-[11px] text-[#425066] dark:text-[#9AA8BE] truncate">
+                {center.cityMunicipality}, {center.province} · Brgy. {center.locationBarangay} · CDW: {center.cdwName}
+                {feedingSummary.startDate
+                  ? ` · Feeding: ${formatDswdDate(feedingSummary.startDate)}–${formatDswdDate(feedingSummary.endDate)} (${feedingSummary.scheduleLabel})`
+                  : ''}
+              </p>
             </div>
-            <p className="text-xs text-[#4B5669] dark:text-[#9AA7BC] truncate mt-1">
-              {center.cityMunicipality}, {center.province} · {center.locationBarangay} · CDW: {center.cdwName}
-              {feedingSummary.startDate
-                ? ` · Feeding: ${formatDswdDate(feedingSummary.startDate)}–${formatDswdDate(feedingSummary.endDate)} (${feedingSummary.scheduleLabel})`
-                : ''}
-            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNewChild('ADDITIONAL')}
+              className="inline-flex items-center gap-1 java-btn-success px-3 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              + Additional
+            </button>
+            <button
+              type="button"
+              onClick={() => onQuickPrintList(activePrintTarget)}
+              className="inline-flex items-center gap-1 java-btn px-3 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5 text-[#1E4D8C] dark:text-[#6DA3F5]" />
+              Print {beneficiaryTypeLabel(activePrintTarget)}
+            </button>
           </div>
         </div>
 
-        {/* Direct Center Actions (Encode Child lives in Top Header; Document Studio lives in Sidebar) */}
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        {/* Classic Java JToolBar Ribbon */}
+        <div className="px-3 py-1.5 bg-[#EDF1F7] dark:bg-[#1B222F] flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-bold text-[#425066] dark:text-[#9AA8BE] mr-1">
+            Tools:
+          </span>
           <button
             type="button"
-            onClick={() => onNewChild('ADDITIONAL')}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#6B9E2E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#5A8726] whitespace-nowrap cursor-pointer"
+            onClick={onOpenFastBatch}
+            className="inline-flex items-center gap-1 java-btn px-2.5 py-1 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <UserPlus className="w-3.5 h-3.5" />
-            + Additional
+            <Keyboard className="w-3.5 h-3.5 text-[#1E4D8C] dark:text-[#6DA3F5]" />
+            Fast Batch
           </button>
           <button
             type="button"
-            onClick={() => onQuickPrintList(activePrintTarget)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#1F2735] px-3.5 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#263143] whitespace-nowrap cursor-pointer"
+            onClick={onOpenFeedingAttendance}
+            className="inline-flex items-center gap-1 java-btn px-2.5 py-1 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Printer className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
-            Print {beneficiaryTypeLabel(activePrintTarget)}
+            <Utensils className="w-3.5 h-3.5 text-[#4D7C1F] dark:text-[#98CE5B]" />
+            Feeding (
+            <span className="font-mono-num">
+              Day {feedingEffectiveDay}/{feedingSummary.targetDays}
+            </span>
+            )
+          </button>
+          <button
+            type="button"
+            onClick={onOpenRecovery}
+            className="inline-flex items-center gap-1 java-btn px-2.5 py-1 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Activity className="w-3.5 h-3.5 text-[#C84B2A] dark:text-[#FF9E82]" />
+            Recovery &amp; NS Issues
+          </button>
+          <button
+            type="button"
+            onClick={onOpenBatchWeighing}
+            className="inline-flex items-center gap-1 java-btn px-2.5 py-1 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Scale className="w-3.5 h-3.5 text-[#1E4D8C] dark:text-[#6DA3F5]" />
+            Batch Weighing
+          </button>
+          <button
+            type="button"
+            onClick={onOpenBnisTracker}
+            className="inline-flex items-center gap-1 java-btn px-2.5 py-1 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <ClipboardCheck className="w-3.5 h-3.5 text-[#4D7C1F] dark:text-[#98CE5B]" />
+            BNIS Tracker
+          </button>
+
+          <span className="h-4 w-px bg-[#9AA7BA] dark:bg-[#35435A] mx-0.5 hidden sm:inline-block" />
+
+          <button
+            type="button"
+            onClick={onOpenAudit}
+            className="inline-flex items-center gap-1 java-btn px-2.5 py-1 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            title="Audit missing BNIS fields, NS data issues, possible duplicates, and detected sibling/twin relations"
+          >
+            <AlertTriangle
+              className={`w-3.5 h-3.5 ${
+                totalAuditAlerts > 0 ? 'text-[#C84B2A]' : 'text-[#4D7C1F]'
+              }`}
+            />
+            Audit (<span className="font-mono-num">{totalAuditAlerts}</span>)
+          </button>
+          <button
+            type="button"
+            onClick={onOpenReEnroll}
+            className="inline-flex items-center gap-1 java-btn px-2.5 py-1 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            title="Re-enroll eligible children (Endline + 180 feeding days) from a previous cycle year"
+          >
+            <UserCheck className="w-3.5 h-3.5 text-[#0D7A7A] dark:text-[#8BE6E4]" />
+            Re-Enroll Prev. Cycle
           </button>
         </div>
       </div>
 
-      {/* Dedicated Center Workspace Tools Bar (Uncluttered Single-Purpose Strip) */}
-      <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-6 py-4 flex flex-wrap items-center gap-2.5">
-        <span className="text-[11px] font-semibold text-[#4B5669] dark:text-[#9AA7BC] mr-1">
-          Center Tools:
-        </span>
-        <button
-          type="button"
-          onClick={onOpenFastBatch}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Keyboard className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
-          Fast Batch Entry
-        </button>
-        <button
-          type="button"
-          onClick={onOpenFeedingAttendance}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Utensils className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B]" />
-          Feeding (
-          <span className="font-mono-num">
-            Day {feedingEffectiveDay}/{feedingSummary.targetDays}
-          </span>
-          )
-        </button>
-        <button
-          type="button"
-          onClick={onOpenRecovery}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Activity className="w-3.5 h-3.5 text-[#E05D3C] dark:text-[#FFA58C]" />
-          Recovery &amp; Referrals
-        </button>
-        <button
-          type="button"
-          onClick={onOpenBatchWeighing}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Scale className="w-3.5 h-3.5 text-[#2962B2] dark:text-[#8FB8FF]" />
-          Batch Weighing
-        </button>
-        <button
-          type="button"
-          onClick={onOpenBnisTracker}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <ClipboardCheck className="w-3.5 h-3.5 text-[#6B9E2E] dark:text-[#A8D96B]" />
-          BNIS Tracker
-        </button>
-        <button
-          type="button"
-          onClick={onOpenAudit}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] px-3 py-2 text-xs font-semibold text-[#141923] dark:text-[#EDF2FA] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735] whitespace-nowrap shrink-0 cursor-pointer"
-          title="Audit missing BNIS fields, possible duplicates, and detected sibling/twin relations"
-        >
-          <AlertTriangle
-            className={`w-3.5 h-3.5 ${
-              totalAuditAlerts > 0 ? 'text-[#E05D3C]' : 'text-[#6B9E2E]'
-            }`}
-          />
-          Audit &amp; Duplicates (<span className="font-mono-num">{totalAuditAlerts}</span>)
-        </button>
-        <button
-          type="button"
-          onClick={onOpenReEnroll}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#0D7A7A]/40 dark:border-[#8BE6E4]/30 bg-[#D7F3F2]/40 dark:bg-[#123A3B]/40 px-3 py-2 text-xs font-semibold text-[#084C4C] dark:text-[#8BE6E4] hover:bg-[#D7F3F2]/80 dark:hover:bg-[#123A3B]/80 whitespace-nowrap shrink-0 cursor-pointer"
-          title="Re-enroll continuing children from a previous cycle year into this center"
-        >
-          <UserCheck className="w-3.5 h-3.5" />
-          Re-Enroll Prev. Cycle
-        </button>
-      </div>
-
-      {/* Pinned Roster Status Tabs + Search & NS Filters */}
-      <div className="sticky top-0 z-20 rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] px-6 py-4 space-y-3.5">
-        {/* 5 Dedicated Lists + All Lists Tab Bar */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+      {/* Classic Java JTabbedPane + Filter Strip + Full-Grid JTable */}
+      <div className="java-panel overflow-hidden">
+        {/* Classic Folder-Style JTabbedPane Header */}
+        <div className="px-2 pt-2 bg-[#DCE2EC] dark:bg-[#141A24] border-b border-[#9AA7BA] dark:border-[#2B364A] flex items-end gap-1 overflow-x-auto">
           {(
             [
               { id: 'ORIGINAL', label: 'Original', count: counts.ORIGINAL },
@@ -380,41 +385,33 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border-t border-l border-r whitespace-nowrap shrink-0 cursor-pointer -mb-px ${
                   active
-                    ? tab.id === 'DROP_OUT'
-                      ? 'bg-[#D32F2F] text-white'
-                      : tab.id === 'ADDITIONAL'
-                      ? 'bg-[#6B9E2E] text-white'
-                      : tab.id === 'REPLACEMENT'
-                      ? 'bg-[#E05D3C] text-white'
-                      : tab.id === 'TRANSFEREE'
-                      ? 'bg-[#0D7A7A] text-white'
-                      : 'bg-[#2962B2] text-white'
-                    : 'text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735]'
+                    ? 'bg-[#F7F9FC] dark:bg-[#181F2B] border-[#8E9BAE] dark:border-[#35435A] text-[#1E4D8C] dark:text-[#6DA3F5] border-b border-b-[#F7F9FC] dark:border-b-[#181F2B]'
+                    : 'bg-[#E5EAF2] dark:bg-[#1E2634] border-[#AEB8C8] dark:border-[#2B364A] text-[#425066] dark:text-[#9AA8BE] hover:bg-[#EFF3FA] dark:hover:bg-[#242E40]'
                 }`}
               >
                 <span>{tab.label}</span>
-                <span className="font-mono-num opacity-90">({tab.count})</span>
+                <span className="font-mono-num text-[11px] opacity-90">({tab.count})</span>
               </button>
             );
           })}
         </div>
 
-        {/* Search & Nutritional Status Filters */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#CBD5E4]/60 dark:border-[#2D394D]/70">
+        {/* Search & Nutritional Status Filter Bar */}
+        <div className="px-3 py-2 bg-[#F7F9FC] dark:bg-[#181F2B] border-b border-[#9AA7BA] dark:border-[#2B364A] flex flex-col lg:flex-row lg:items-center justify-between gap-2">
           <div className="relative flex-1 max-w-md">
-            <Search className="w-3.5 h-3.5 text-[#4B5669] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-[#425066] absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search child, parent, PSN, 4Ps #, code, or #seq..."
-              className="w-full rounded-lg border border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] pl-8 pr-3 py-2 text-xs text-[#141923] dark:text-[#EDF2FA] focus:border-[#2962B2] focus:outline-none"
+              className="w-full border border-[#8E9BAE] dark:border-[#35435A] bg-white dark:bg-[#141A24] pl-8 pr-2.5 py-1 text-xs text-[#111824] dark:text-[#ECF2FA] focus:border-[#1E4D8C] focus:outline-none"
             />
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto">
+          <div className="flex items-center gap-1 overflow-x-auto">
             {(
               [
                 { id: 'ALL', label: 'All NS' },
@@ -424,22 +421,22 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
                   label: `NS Data Issues (${nsAudit.byChild.length})`,
                 },
                 { id: 'MISSING_BASELINE', label: 'Missing Baseline' },
-                { id: 'PENDING_MIDLINE', label: 'Pending Midline (90d)' },
-                { id: 'PENDING_ENDLINE', label: 'Pending Endline (180d)' },
+                { id: 'PENDING_MIDLINE', label: 'Pending 90d' },
+                { id: 'PENDING_ENDLINE', label: 'Pending 180d' },
               ] as { id: NsFilter; label: string }[]
             ).map((f) => (
               <button
                 key={f.id}
                 type="button"
                 onClick={() => setNsFilter(f.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-2.5 py-1 text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   nsFilter === f.id
                     ? f.id === 'NS_DATA_ISSUES'
-                      ? 'bg-[#FFE0DF] text-[#B71C1C] dark:bg-[#441618] dark:text-[#FF9494] font-semibold'
-                      : 'bg-[#DCE9FF] text-[#0A2454] dark:bg-[#1A335C] dark:text-[#DCE9FF] font-semibold'
+                      ? 'bg-[#FFE0DF] border-[#C62828] text-[#B71C1C] dark:bg-[#441618] dark:border-[#F87171] dark:text-[#FF9494]'
+                      : 'bg-[#1E4D8C] border-[#133463] text-white'
                     : f.id === 'NS_DATA_ISSUES' && nsAudit.byChild.length > 0
-                    ? 'text-[#B71C1C] dark:text-[#FF9494] hover:bg-[#FFE0DF]/60 dark:hover:bg-[#441618]/60 font-semibold'
-                    : 'text-[#4B5669] dark:text-[#9AA7BC] hover:bg-[#F2F5FA] dark:hover:bg-[#1F2735]'
+                    ? 'bg-[#FFF5F5] dark:bg-[#2F1618] border-[#E08A8A] dark:border-[#7F1D1D] text-[#B71C1C] dark:text-[#FF9494]'
+                    : 'java-btn'
                 }`}
               >
                 {f.label}
@@ -447,126 +444,139 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
             ))}
           </div>
         </div>
-      </div>
 
-      {/* Official Roster Table with Generous Column Spacing */}
-      <div className="rounded-xl border border-[#CBD5E4] dark:border-[#2D394D] bg-white dark:bg-[#19202C] overflow-x-auto">
-        <table className="w-full text-left border-collapse min-w-[1180px]">
-          <thead>
-            <tr className="border-b border-[#CBD5E4] dark:border-[#2D394D] bg-[#F8FAFD] dark:bg-[#11161F] text-[11px] font-semibold text-[#4B5669] dark:text-[#9AA7BC]">
-              <th className="py-3.5 px-4 w-14">#</th>
-              <th className="py-3.5 px-4 min-w-[230px]">Child Full Name (FIRST, MIDDLE, LAST)</th>
-              <th className="py-3.5 px-4 w-16">Sex</th>
-              <th className="py-3.5 px-4 w-40">DOB / Age (Days)</th>
-              <th className="py-3.5 px-4 min-w-[200px]">Parent / 4Ps / PSN</th>
-              <th className="py-3.5 px-4 w-44">Latest Anthropometry</th>
-              <th className="py-3.5 px-4 w-56">WHO NS (WFA · HFA · WFH)</th>
-              <th className="py-3.5 px-4 text-right w-48">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#CBD5E4]/60 dark:divide-[#2D394D]/70 text-xs">
-            {displayedRows.map(({ seq, child, who }) => {
-              const ageDays = calculateAgeInDays(child.dob, child.baseline.date);
-              const latestEntry =
-                who.latestStage === 'endline180'
-                  ? child.endline180
-                  : who.latestStage === 'midline90'
-                  ? child.midline90
-                  : child.baseline;
-              const stageTag =
-                who.latestStage === 'endline180'
-                  ? '180d'
-                  : who.latestStage === 'midline90'
-                  ? '90d'
-                  : who.latestStage === 'baseline'
-                  ? 'Base'
-                  : 'None';
+        {/* Official High-Density Java JTable Roster */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[1180px]">
+            <thead>
+              <tr>
+                <th className="w-10 text-center">#</th>
+                <th className="min-w-[230px]">Child Full Name (FIRST, MIDDLE, LAST)</th>
+                <th className="w-12 text-center">Sex</th>
+                <th className="w-36">DOB / Age (Days)</th>
+                <th className="min-w-[190px]">Parent / 4Ps / PSN</th>
+                <th className="w-40">Latest Anthropometry</th>
+                <th className="w-52">WHO NS (WFA · HFA · WFH)</th>
+                <th className="text-center w-44">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="text-xs">
+              {displayedRows.map(({ seq, child, who }) => {
+                const ageDays = calculateAgeInDays(child.dob, child.baseline.date);
+                const latestEntry =
+                  who.latestStage === 'endline180'
+                    ? child.endline180
+                    : who.latestStage === 'midline90'
+                    ? child.midline90
+                    : child.baseline;
+                const stageTag =
+                  who.latestStage === 'endline180'
+                    ? '180d'
+                    : who.latestStage === 'midline90'
+                    ? '90d'
+                    : who.latestStage === 'baseline'
+                    ? 'Base'
+                    : 'None';
 
-              return (
-                <tr
-                  key={child.id}
-                  className="hover:bg-[#F8FAFD] dark:hover:bg-[#1F2735]/60 transition-colors"
-                >
-                  <td className="py-3.5 px-4 font-mono-num text-[#4B5669] dark:text-[#9AA7BC] font-medium">
-                    {seq}
-                  </td>
+                return (
+                  <tr
+                    key={child.id}
+                    onClick={() => setSelectedChildId(child.id)}
+                    onDoubleClick={() => onEditChild(child, 1)}
+                    className={`cursor-pointer ${selectedChildId === child.id ? 'java-row-selected' : ''}`}
+                  >
+                    <td className="text-center font-mono-num text-[#425066] dark:text-[#9AA8BE] font-semibold">
+                      {seq}
+                    </td>
 
-                  <td className="py-3.5 px-4">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={() => onEditChild(child, 1)}
-                        className="font-bold text-[#141923] dark:text-[#EDF2FA] hover:text-[#2962B2] dark:hover:text-[#8FB8FF] text-left cursor-pointer"
-                      >
-                        {formatChildIntakeName(child)}
-                      </button>
-                      {child.bnisEncoded && (
-                        <CheckCircle2
-                          className="w-3.5 h-3.5 text-[#6B9E2E] shrink-0"
-                          aria-label="BNIS Encoded"
-                        />
-                      )}
-                      {duplicateByChildId.has(child.id) && (
+                    <td>
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <button
                           type="button"
-                          onClick={onOpenAudit}
-                          title={duplicateByChildId.get(child.id)?.join(' | ')}
-                          className="inline-flex items-center gap-1 rounded bg-[#FFE0DF] dark:bg-[#441618] px-1.5 py-0.5 text-[10px] font-bold text-[#B71C1C] dark:text-[#FF9494] hover:opacity-85 cursor-pointer"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEditChild(child, 1);
+                          }}
+                          className="font-bold text-[#111824] dark:text-[#ECF2FA] hover:text-[#1E4D8C] dark:hover:text-[#6DA3F5] hover:underline text-left cursor-pointer"
                         >
-                          <AlertTriangle className="w-3 h-3" />
-                          Possible Duplicate
+                          {formatChildIntakeName(child)}
                         </button>
-                      )}
-                      {siblingByChildId.has(child.id) && (
-                        <button
-                          type="button"
-                          onClick={onOpenAudit}
-                          title={siblingByChildId.get(child.id)?.notes.join(' | ')}
-                          className="inline-flex items-center gap-1 rounded bg-[#D7F3F2] dark:bg-[#123A3B] px-1.5 py-0.5 text-[10px] font-semibold text-[#084C4C] dark:text-[#8BE6E4] hover:opacity-85 cursor-pointer"
-                        >
-                          <Users className="w-3 h-3" />
-                          {siblingByChildId.get(child.id)?.hasTwin
-                            ? 'Possible Twin'
-                            : `${siblingByChildId.get(child.id)?.count} Sibling${
-                                (siblingByChildId.get(child.id)?.count || 0) > 1 ? 's' : ''
-                              }`}
-                        </button>
-                      )}
-                      {nsIssuesByChildId.has(child.id) && (() => {
-                        const nsRow = nsIssuesByChildId.get(child.id)!;
-                        return (
+                        {child.bnisEncoded && (
+                          <CheckCircle2
+                            className="w-3.5 h-3.5 text-[#4D7C1F] dark:text-[#98CE5B] shrink-0"
+                            aria-label="BNIS Encoded"
+                          />
+                        )}
+                        {duplicateByChildId.has(child.id) && (
                           <button
                             type="button"
-                            onClick={() => onEditChild(child, 4)}
-                            title={nsRow.issues.map((i) => `[${i.stage}] ${i.title}: ${i.detail}`).join(' | ')}
-                            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold hover:opacity-85 cursor-pointer ${
-                              nsRow.errorCount > 0
-                                ? 'bg-[#FFE0DF] dark:bg-[#441618] text-[#B71C1C] dark:text-[#FF9494]'
-                                : 'bg-[#FFF0D1] dark:bg-[#3D2B0D] text-[#9C5900] dark:text-[#FFCA6B]'
-                            }`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenAudit();
+                            }}
+                            title={duplicateByChildId.get(child.id)?.join(' | ')}
+                            className="inline-flex items-center gap-1 border border-[#D32F2F]/50 bg-[#FFE0DF] dark:bg-[#441618] px-1.5 py-0.5 text-[10px] font-bold text-[#B71C1C] dark:text-[#FF9494] cursor-pointer"
                           >
-                            <Activity className="w-3 h-3" />
-                            NS Issue ({nsRow.issues.length})
+                            <AlertTriangle className="w-3 h-3" />
+                            Duplicate
                           </button>
-                        );
-                      })()}
-                    </div>
-                    <div className="mt-1 flex items-center gap-2 text-[11px] text-[#4B5669] dark:text-[#9AA7BC] font-mono-num">
-                      <span>{child.childCode}</span>
-                      {activeTab === 'ALL' && (
-                        <>
-                          <span>·</span>
-                          <span className="font-sans font-medium">{beneficiaryTypeLabel(child.beneficiaryType)}</span>
-                        </>
-                      )}
-                      {child.childPsn && (
-                        <>
-                          <span>·</span>
-                          <span>PSN {child.childPsn}</span>
-                        </>
-                      )}
-                    </div>
-                  </td>
+                        )}
+                        {siblingByChildId.has(child.id) && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenAudit();
+                            }}
+                            title={siblingByChildId.get(child.id)?.notes.join(' | ')}
+                            className="inline-flex items-center gap-1 border border-[#0D7A7A]/40 bg-[#D7F3F2] dark:bg-[#123A3B] px-1.5 py-0.5 text-[10px] font-semibold text-[#084C4C] dark:text-[#8BE6E4] cursor-pointer"
+                          >
+                            <Users className="w-3 h-3" />
+                            {siblingByChildId.get(child.id)?.hasTwin
+                              ? 'Twin'
+                              : `${siblingByChildId.get(child.id)?.count} Sibling${
+                                  (siblingByChildId.get(child.id)?.count || 0) > 1 ? 's' : ''
+                                }`}
+                          </button>
+                        )}
+                        {nsIssuesByChildId.has(child.id) && (() => {
+                          const nsRow = nsIssuesByChildId.get(child.id)!;
+                          return (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onEditChild(child, 4);
+                              }}
+                              title={nsRow.issues.map((i) => `[${i.stage}] ${i.title}: ${i.detail}`).join(' | ')}
+                              className={`inline-flex items-center gap-1 border px-1.5 py-0.5 text-[10px] font-bold cursor-pointer ${
+                                nsRow.errorCount > 0
+                                  ? 'border-[#C62828]/50 bg-[#FFE0DF] dark:bg-[#441618] text-[#B71C1C] dark:text-[#FF9494]'
+                                  : 'border-[#C88A00]/50 bg-[#FFF0D1] dark:bg-[#3D2B0D] text-[#9C5900] dark:text-[#FFCA6B]'
+                              }`}
+                            >
+                              <Activity className="w-3 h-3" />
+                              NS Issue ({nsRow.issues.length})
+                            </button>
+                          );
+                        })()}
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[#425066] dark:text-[#9AA8BE] font-mono-num">
+                        <span>{child.childCode}</span>
+                        {activeTab === 'ALL' && (
+                          <>
+                            <span>·</span>
+                            <span className="font-sans font-semibold">{beneficiaryTypeLabel(child.beneficiaryType)}</span>
+                          </>
+                        )}
+                        {child.childPsn && (
+                          <>
+                            <span>·</span>
+                            <span>PSN {child.childPsn}</span>
+                          </>
+                        )}
+                      </div>
+                    </td>
 
                   <td className="py-3.5 px-4 font-mono-num font-bold text-[#141923] dark:text-[#EDF2FA]">
                     {child.sex}
@@ -761,6 +771,16 @@ export const CenterRosterView: React.FC<CenterRosterViewProps> = ({
             )}
           </tbody>
         </table>
+      </div>
+
+        {/* Classic Table Footer Bar */}
+        <div className="px-3 py-1.5 bg-[#EDF1F7] dark:bg-[#1B222F] border-t border-[#9AA7BA] dark:border-[#2B364A] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#425066] dark:text-[#9AA8BE]">
+          <span className="font-mono-num">
+            Showing {displayedRows.length} of {childrenRecords.length} beneficiary record(s) · Active Tab:{' '}
+            {activeTab === 'ALL' ? 'All Lists' : beneficiaryTypeLabel(activeTab)}
+          </span>
+          <span>Tip: Click row to highlight · Double-click any row to edit child record</span>
+        </div>
       </div>
     </div>
   );
