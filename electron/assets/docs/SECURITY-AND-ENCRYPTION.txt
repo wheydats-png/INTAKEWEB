@@ -1,0 +1,33 @@
+BNIS INTAKE — ENCRYPTION, PROTECTION & SECURITY ARCHITECTURE
+====================================================================
+
+1. MULTI-LAYER ENCRYPTION AT REST
+   - Algorithm: AES-256-GCM (Authenticated Encryption with Associated Data)
+   - Per-Record Random IV: Fresh 96-bit cryptographically random IV per save
+   - Integrity Binding: 128-bit GCM authentication tag + table/record AAD
+   - Blinded Database Indexes: Center IDs, Child Codes, and Dates stored in
+     SQLite index columns are blinded via HKDF-derived HMAC-SHA256 tokens so
+     even raw SQLite metadata leaks zero beneficiary PII.
+
+2. KEY PROTECTION & ZERO-KNOWLEDGE VAULT
+   - Default OS Key Sealing: 256-bit Data Encryption Key (DEK) is sealed with
+     Windows DPAPI (Electron safeStorage) inside %APPDATA%\BNISIntake\.vault.key
+     with restricted file permissions (0600).
+   - Optional Master Vault Passphrase: Users may enable zero-knowledge locking
+     using PBKDF2-SHA256 (310,000 iterations) where the decryption key resides
+     in volatile memory only and is wiped immediately upon Logout or exit.
+   - Optional 4-Digit Workstation PIN: SHA-256 salted verification with 5-attempt
+     brute-force lockout cooldown.
+
+3. ENCRYPTED PORTABLE BACKUPS (.bnis.json)
+   - Exported USB/offline vault backups are encrypted end-to-end with
+     AES-256-GCM + PBKDF2-SHA256 using a user-supplied backup passphrase.
+
+4. APPLICATION PACKAGE & RUNTIME HARDENING
+   - Application source code and assets are sealed in resources/app.asar.
+   - Context Isolation enabled, Node Integration disabled, Chromium Sandbox
+     enabled, Web Security enabled, strict Content-Security-Policy enforced.
+   - External popups and untrusted navigations are blocked at the main process.
+   - Production DevTools / raw inspect tampering is disabled in installed builds.
+   - Updates verify HTTPS-only official GitHub releases and Windows PE ("MZ")
+     executable headers before launching.

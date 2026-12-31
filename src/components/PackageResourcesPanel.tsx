@@ -10,10 +10,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import licenseDocRaw from '../../build/docs/LICENSE.txt?raw';
-import readmeDocRaw from '../../build/docs/README-INSTALLATION.txt?raw';
-import securityDocRaw from '../../build/docs/SECURITY-AND-ENCRYPTION.txt?raw';
-import thirdPartyDocRaw from '../../build/docs/THIRD-PARTY-LICENSES.txt?raw';
+import licenseDocRaw from '../../electron/assets/docs/LICENSE.txt?raw';
+import readmeDocRaw from '../../electron/assets/docs/README-INSTALLATION.txt?raw';
+import securityDocRaw from '../../electron/assets/docs/SECURITY-AND-ENCRYPTION.txt?raw';
+import thirdPartyDocRaw from '../../electron/assets/docs/THIRD-PARTY-LICENSES.txt?raw';
 import { DesktopPackageInfo } from '../types/bnis';
 
 interface PackageResourcesPanelProps {

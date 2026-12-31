@@ -78,8 +78,8 @@ function resolveAppIconPath() {
         path.join(process.resourcesPath, 'icon.png'),
       ]
     : [
-        path.resolve(__dirname, '..', 'build', 'icon.ico'),
-        path.resolve(__dirname, '..', 'build', 'icon.png'),
+        path.resolve(__dirname, 'assets', 'icon.ico'),
+        path.resolve(__dirname, 'assets', 'icon.png'),
         path.resolve(__dirname, '..', 'public', 'pwa-512x512.png'),
       ];
   for (const candidate of candidates) {
@@ -219,7 +219,7 @@ function resolvePackageInfo() {
   const resourcesDir = app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '..');
   const docsDir = app.isPackaged
     ? path.join(resourcesDir, 'licenses')
-    : path.resolve(__dirname, '..', 'build', 'docs');
+    : path.resolve(__dirname, 'assets', 'docs');
   const dbPath = db.getDbPath();
   const dataDir = path.dirname(dbPath);
   const asarPath = path.join(resourcesDir, 'app.asar');
@@ -250,7 +250,7 @@ function resolvePackageInfo() {
     const candidates = [
       path.join(installDir, def.name),
       path.join(docsDir, def.name),
-      path.resolve(__dirname, '..', 'build', 'docs', def.name),
+      path.resolve(__dirname, 'assets', 'docs', def.name),
     ];
     let foundPath = candidates[0];
     let exists = false;
