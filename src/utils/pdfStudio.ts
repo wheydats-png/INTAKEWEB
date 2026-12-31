@@ -522,15 +522,15 @@ function buildIntakeListPdf(
         String(startNum + idx),
         formatChildIntakeName(c),
         c.sex,
-        formatDswdDate(c.baseline.date) || '—',
+        formatDateInWords(c.baseline.date) || '—',
         c.baseline.heightCm ? `${c.baseline.heightCm}` : '—',
         c.baseline.weightKg ? `${c.baseline.weightKg}` : '—',
         `${b.wfa.shortLabel} / ${b.hfa.shortLabel} / ${b.wfh.shortLabel}`,
-        formatDswdDate(c.midline90.date) || '—',
+        formatDateInWords(c.midline90.date) || '—',
         c.midline90.heightCm ? `${c.midline90.heightCm}` : '—',
         c.midline90.weightKg ? `${c.midline90.weightKg}` : '—',
         `${m.wfa.shortLabel} / ${m.hfa.shortLabel} / ${m.wfh.shortLabel}`,
-        formatDswdDate(c.endline180.date) || '—',
+        formatDateInWords(c.endline180.date) || '—',
         c.endline180.heightCm ? `${c.endline180.heightCm}` : '—',
         c.endline180.weightKg ? `${c.endline180.weightKg}` : '—',
         `${e.wfa.shortLabel} / ${e.hfa.shortLabel} / ${e.wfh.shortLabel}`,
@@ -768,7 +768,7 @@ function buildAtRiskReferralPdf(
       child.sex,
       formatDateInWords(child.dob),
       formatParentIntakeName(child) || '—',
-      `${stageName} (${formatDswdDate(stageEntry.date) || '—'})`,
+      `${stageName} (${formatDateInWords(stageEntry.date) || '—'})`,
       `${stageEntry.weightKg ?? '—'} kg / ${stageEntry.heightCm ?? '—'} cm`,
       `${ev.wfa.label} (${formatZScore(ev.wfa.zScore)})`,
       `${ev.hfa.label} (${formatZScore(ev.hfa.zScore)})`,
@@ -1161,7 +1161,7 @@ function buildChildGrowthCardsPdf(
       head: [['Stage', 'Date', 'Wt (kg)', 'Ht (cm)', 'WFA / HFA / WFH (Z)']],
       body: stages.map((st) => [
         st.name,
-        formatDswdDate(st.entry.date) || '—',
+        formatDateInWords(st.entry.date) || '—',
         st.entry.weightKg !== null ? st.entry.weightKg.toFixed(1) : '—',
         st.entry.heightCm !== null ? st.entry.heightCm.toFixed(1) : '—',
         st.entry.weightKg || st.entry.heightCm
@@ -1273,7 +1273,7 @@ function buildChildGrowthCardsPdf(
     doc.setFontSize(7.0);
     doc.setTextColor(35, 45, 60);
     doc.text(
-      `Referral Status: ${referralStatusLabel(child.referralStatus)}   ·   Date: ${formatDswdDate(child.referralDate) || '—'}`,
+      `Referral Status: ${referralStatusLabel(child.referralStatus)}   ·   Date: ${formatDateInWords(child.referralDate) || '—'}`,
       x + 7,
       refY + 11.2
     );

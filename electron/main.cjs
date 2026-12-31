@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { app, BrowserWindow, ipcMain, net, session, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, net, session, shell } = require('electron');
 const db = require('./sqlite-db.cjs');
 
 let mainWindow = null;
@@ -71,6 +71,23 @@ function assertValidId(val, label) {
   }
 }
 
+function resolveAppIconPath() {
+  const candidates = app.isPackaged
+    ? [
+        path.join(process.resourcesPath, 'icon.ico'),
+        path.join(process.resourcesPath, 'icon.png'),
+      ]
+    : [
+        path.resolve(__dirname, '..', 'build', 'icon.ico'),
+        path.resolve(__dirname, '..', 'build', 'icon.png'),
+        path.resolve(__dirname, '..', 'public', 'pwa-512x512.png'),
+      ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return undefined;
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1400,
@@ -78,7 +95,8 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 680,
     title: 'BNIS Intake — DSWD Region XII SFP CY 2026',
-    backgroundColor: '#F2F5FA',
+    icon: resolveAppIconPath(),
+    backgroundColor: '#DCE2EC',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -86,6 +104,7 @@ function createWindow() {
       sandbox: true,
       webSecurity: true,
       allowRunningInsecureContent: false,
+      devTools: !app.isPackaged,
       plugins: true,
     },
   });
@@ -99,11 +118,274 @@ function createWindow() {
     event.preventDefault();
   });
 
+  // Production protection: block raw DevTools / Inspect shortcuts in installed builds
+  if (app.isPackaged) {
+    mainWindow.webContents.on('before-input-event', (event, input) => {
+      const key = String(input.key || '').toLowerCase();
+      if (
+        key === 'f12' ||
+        ((input.control || input.meta) && input.shift && (key === 'i' || key === 'j' || key === 'c'))
+      ) {
+        event.preventDefault();
+      }
+    });
+  }
+
+  // Native right-click context menu with File Path Finder, Resources, Licenses & Uninstaller access
+  mainWindow.webContents.on('context-menu', (_event, params) => {
+    const pkg = resolvePackageInfo();
+    const menuTemplate = [];
+
+    if (params.isEditable) {
+      menuTemplate.push(
+        { role: 'undo', enabled: params.editFlags.canUndo },
+        { role: 'redo', enabled: params.editFlags.canRedo },
+        { type: 'separator' },
+        { role: 'cut', enabled: params.editFlags.canCut },
+        { role: 'copy', enabled: params.editFlags.canCopy },
+        { role: 'paste', enabled: params.editFlags.canPaste },
+        { role: 'selectAll', enabled: params.editFlags.canSelectAll },
+        { type: 'separator' }
+      );
+    } else if (params.selectionText && params.selectionText.trim()) {
+      menuTemplate.push(
+        { role: 'copy' },
+        { type: 'separator' }
+      );
+    }
+
+    menuTemplate.push({
+      label: 'System & File Location',
+      submenu: [
+        {
+          label: 'Open App Install Folder (File Path Finder)',
+          click: () => void openAllowedSystemLocation('install-dir'),
+        },
+        {
+          label: 'Open Resources Folder (app.asar & Licenses)',
+          click: () => void openAllowedSystemLocation('resources-dir'),
+        },
+        {
+          label: 'Open Software Licenses & Security Docs',
+          click: () => void openAllowedSystemLocation('licenses-dir'),
+        },
+        {
+          label: 'Open Encrypted Vault Folder (%APPDATA%)',
+          click: () => void openAllowedSystemLocation('data-dir'),
+        },
+        { type: 'separator' },
+        {
+          label: pkg.uninstallerExists
+            ? 'Launch Windows Uninstaller...'
+            : 'Windows Uninstaller (Installed Setup Only)',
+          enabled: pkg.uninstallerExists,
+          click: () => {
+            if (!mainWindow || mainWindow.isDestroyed()) return;
+            void dialog
+              .showMessageBox(mainWindow, {
+                type: 'warning',
+                buttons: ['Cancel', 'Launch Uninstaller'],
+                defaultId: 0,
+                cancelId: 0,
+                title: 'Uninstall BNIS Intake',
+                message: 'Launch the official BNIS Intake Windows Uninstaller?',
+                detail:
+                  'Your encrypted database inside %APPDATA%\\BNISIntake\\ will be preserved safely unless you remove it manually. BNIS Intake will close so Windows can uninstall cleanly.',
+              })
+              .then((res) => {
+                if (res.response === 1) {
+                  void launchApprovedUninstaller();
+                }
+              });
+          },
+        },
+      ],
+    });
+
+    const contextMenu = Menu.buildFromTemplate(menuTemplate);
+    contextMenu.popup({ window: mainWindow });
+  });
+
   if (process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
   } else {
     mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   }
+}
+
+function resolvePackageInfo() {
+  const exePath = app.getPath('exe');
+  const installDir = path.dirname(exePath);
+  const resourcesDir = app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '..');
+  const docsDir = app.isPackaged
+    ? path.join(resourcesDir, 'licenses')
+    : path.resolve(__dirname, '..', 'build', 'docs');
+  const dbPath = db.getDbPath();
+  const dataDir = path.dirname(dbPath);
+  const asarPath = path.join(resourcesDir, 'app.asar');
+  const asarProtected = app.isPackaged && fs.existsSync(asarPath);
+
+  const uninstallerCandidates = [
+    path.join(installDir, 'Uninstall BNIS Intake.exe'),
+    path.join(installDir, 'uninstall.exe'),
+  ];
+  let uninstallerPath = uninstallerCandidates[0];
+  let uninstallerExists = false;
+  for (const candidate of uninstallerCandidates) {
+    if (fs.existsSync(candidate)) {
+      uninstallerPath = candidate;
+      uninstallerExists = true;
+      break;
+    }
+  }
+
+  const docDefinitions = [
+    { id: 'license', name: 'LICENSE.txt', label: 'Official Software License (DSWD XII)' },
+    { id: 'third-party', name: 'THIRD-PARTY-LICENSES.txt', label: 'Third-Party Open-Source Licenses' },
+    { id: 'security', name: 'SECURITY-AND-ENCRYPTION.txt', label: 'Encryption & Data Privacy Specification' },
+    { id: 'readme', name: 'README-INSTALLATION.txt', label: 'Installation, File Locations & Uninstall Guide' },
+  ];
+
+  const licenseFiles = docDefinitions.map((def) => {
+    const candidates = [
+      path.join(installDir, def.name),
+      path.join(docsDir, def.name),
+      path.resolve(__dirname, '..', 'build', 'docs', def.name),
+    ];
+    let foundPath = candidates[0];
+    let exists = false;
+    let sizeBytes = 0;
+    for (const c of candidates) {
+      if (fs.existsSync(c)) {
+        foundPath = c;
+        exists = true;
+        try {
+          sizeBytes = fs.statSync(c).size;
+        } catch {
+          sizeBytes = 0;
+        }
+        break;
+      }
+    }
+    return {
+      id: def.id,
+      name: def.name,
+      label: def.label,
+      path: foundPath,
+      exists,
+      sizeBytes,
+    };
+  });
+
+  // Also detect Chromium / Electron runtime license files in installed directory
+  const runtimeLicenses = ['LICENSE.electron.txt', 'LICENSES.chromium.html']
+    .map((name) => {
+      const full = path.join(installDir, name);
+      if (!fs.existsSync(full)) return null;
+      let sizeBytes = 0;
+      try {
+        sizeBytes = fs.statSync(full).size;
+      } catch {
+        sizeBytes = 0;
+      }
+      return { name, path: full, sizeBytes };
+    })
+    .filter(Boolean);
+
+  return {
+    isPackaged: app.isPackaged,
+    appVersion: app.getVersion(),
+    installDir,
+    exePath,
+    resourcesDir,
+    docsDir,
+    dbPath,
+    dataDir,
+    asarProtected,
+    devToolsLocked: app.isPackaged,
+    uninstallerPath,
+    uninstallerExists,
+    encryptionStatus: db.getEncryptionStatus(),
+    licenseFiles,
+    runtimeLicenses,
+  };
+}
+
+async function openAllowedSystemLocation(target) {
+  const pkg = resolvePackageInfo();
+  switch (target) {
+    case 'install-dir':
+      shell.showItemInFolder(pkg.exePath);
+      return { ok: true, path: pkg.installDir };
+    case 'resources-dir': {
+      const targetPath = fs.existsSync(pkg.resourcesDir) ? pkg.resourcesDir : pkg.installDir;
+      const err = await shell.openPath(targetPath);
+      return err ? { ok: false, message: err } : { ok: true, path: targetPath };
+    }
+    case 'licenses-dir': {
+      const targetPath = fs.existsSync(pkg.docsDir) ? pkg.docsDir : pkg.installDir;
+      const err = await shell.openPath(targetPath);
+      return err ? { ok: false, message: err } : { ok: true, path: targetPath };
+    }
+    case 'data-dir':
+      if (fs.existsSync(pkg.dbPath)) {
+        shell.showItemInFolder(pkg.dbPath);
+      } else {
+        await shell.openPath(pkg.dataDir);
+      }
+      return { ok: true, path: pkg.dataDir };
+    case 'license-file':
+    case 'third-party-licenses':
+    case 'security-doc':
+    case 'readme-doc': {
+      const idMap = {
+        'license-file': 'license',
+        'third-party-licenses': 'third-party',
+        'security-doc': 'security',
+        'readme-doc': 'readme',
+      };
+      const doc = pkg.licenseFiles.find((d) => d.id === idMap[target]);
+      if (!doc || !doc.exists) {
+        return { ok: false, message: 'Document file not found in installation folder.' };
+      }
+      shell.showItemInFolder(doc.path);
+      return { ok: true, path: doc.path };
+    }
+    default:
+      return { ok: false, message: 'Blocked unsupported system path target.' };
+  }
+}
+
+async function launchApprovedUninstaller() {
+  const pkg = resolvePackageInfo();
+  if (!pkg.uninstallerExists) {
+    return {
+      ok: false,
+      message:
+        'Windows Uninstaller is only available in the installed Setup version (not Portable or development mode). You can also uninstall via Windows Settings -> Apps.',
+    };
+  }
+  const resolvedInstall = path.resolve(pkg.installDir);
+  const resolvedUninstaller = path.resolve(pkg.uninstallerPath);
+  if (!resolvedUninstaller.startsWith(resolvedInstall + path.sep)) {
+    return { ok: false, message: 'Blocked invalid uninstaller path outside installation directory.' };
+  }
+  const openErr = await shell.openPath(resolvedUninstaller);
+  if (openErr) {
+    shell.showItemInFolder(resolvedUninstaller);
+    return {
+      ok: false,
+      message: `Windows blocked auto-launch (${openErr}). File Explorer opened to the uninstaller so you can double-click it directly.`,
+    };
+  }
+  setTimeout(() => {
+    app.exit(0);
+  }, 800);
+  return {
+    ok: true,
+    message:
+      'Windows Uninstaller launched! Closing BNIS Intake cleanly (your encrypted %APPDATA%\\BNISIntake database remains preserved).',
+  };
 }
 
 app.whenReady().then(() => {
@@ -116,7 +398,7 @@ app.whenReady().then(() => {
           responseHeaders: {
             ...details.responseHeaders,
             'Content-Security-Policy': [
-              "default-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; frame-src 'self' blob: data:; child-src 'self' blob: data:; object-src 'self' blob: data:; connect-src 'self' https:;",
+              "default-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; frame-src 'self' blob: data:; child-src 'self' blob: data:; object-src 'self' blob: data:; connect-src 'self' https:;",
             ],
           },
         });
@@ -188,6 +470,119 @@ app.whenReady().then(() => {
   ipcMain.handle('bnis:saveVaultMeta', (_e, meta) => {
     assertValidObject(meta, 'vaultMeta');
     return db.saveVaultMeta(meta);
+  });
+
+  // Strictly allowlisted Package Inspector, File Path Finder, Licenses & Uninstaller IPC
+  ipcMain.handle('bnis:getPackageInfo', () => resolvePackageInfo());
+  ipcMain.handle('bnis:openSystemLocation', (_e, target) => openAllowedSystemLocation(target));
+  ipcMain.handle('bnis:readLicenseDocument', (_e, docId) => {
+    const pkg = resolvePackageInfo();
+    const doc = pkg.licenseFiles.find((d) => d.id === docId);
+    if (!doc || !doc.exists) {
+      return { ok: false, content: '', message: 'License or documentation file not found.' };
+    }
+    try {
+      const content = fs.readFileSync(doc.path, 'utf8');
+      return { ok: true, name: doc.name, label: doc.label, path: doc.path, content };
+    } catch {
+      return { ok: false, content: '', message: 'Could not read document file.' };
+    }
+  });
+  ipcMain.handle('bnis:launchUninstaller', () => launchApprovedUninstaller());
+
+  // Encrypted Offline Audit Log IPC
+  ipcMain.handle('bnis:getAuditLogs', () => db.getAuditLogs());
+  ipcMain.handle('bnis:saveAuditLog', (_e, entry) => {
+    assertValidObject(entry, 'auditLog');
+    assertValidId(entry.id, 'auditLog.id');
+    return db.saveAuditLog(entry);
+  });
+
+  // Native USB / External Backup Folder Picker & Atomic Encrypted Writer
+  ipcMain.handle('bnis:chooseUsbBackupDirectory', async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return { ok: false, canceled: true };
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Select USB Flash Drive or Offline Backup Folder',
+      properties: ['openDirectory', 'createDirectory'],
+      buttonLabel: 'Use This Backup Folder',
+    });
+    if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+      return { ok: false, canceled: true };
+    }
+    return { ok: true, dirPath: result.filePaths[0] };
+  });
+
+  ipcMain.handle('bnis:checkUsbBackupDirectory', (_e, dirPath) => {
+    if (typeof dirPath !== 'string' || !dirPath.trim()) {
+      return { ok: false, writable: false, message: 'No USB or backup folder configured.' };
+    }
+    try {
+      const resolved = path.resolve(dirPath.trim());
+      if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
+        return {
+          ok: false,
+          writable: false,
+          message: 'Configured USB drive or folder is currently disconnected or missing.',
+        };
+      }
+      fs.accessSync(resolved, fs.constants.W_OK);
+      return { ok: true, writable: true, message: 'Backup folder connected and writable.' };
+    } catch {
+      return {
+        ok: false,
+        writable: false,
+        message: 'Backup folder is read-only or inaccessible. Check USB write protection.',
+      };
+    }
+  });
+
+  ipcMain.handle('bnis:writeUsbEncryptedBackup', (_e, dirPath, filename, encryptedJson) => {
+    if (typeof dirPath !== 'string' || !dirPath.trim()) {
+      return { ok: false, message: 'No USB backup folder selected.' };
+    }
+    if (typeof filename !== 'string' || !/^[A-Za-z0-9._-]+\.bnis\.json$/.test(filename.trim())) {
+      return { ok: false, message: 'Invalid encrypted backup filename.' };
+    }
+    if (
+      typeof encryptedJson !== 'string' ||
+      encryptedJson.length < 40 ||
+      encryptedJson.length > 80 * 1024 * 1024 ||
+      !encryptedJson.includes('AES-256-GCM')
+    ) {
+      return {
+        ok: false,
+        message: 'Blocked write: USB sync only permits AES-256-GCM encrypted backup payloads.',
+      };
+    }
+    try {
+      const resolvedDir = path.resolve(dirPath.trim());
+      if (!fs.existsSync(resolvedDir) || !fs.statSync(resolvedDir).isDirectory()) {
+        return {
+          ok: false,
+          message: 'USB flash drive or backup folder is disconnected. Plug in your USB drive and try again.',
+        };
+      }
+      const targetPath = path.resolve(resolvedDir, filename.trim());
+      if (!targetPath.startsWith(resolvedDir + path.sep)) {
+        return { ok: false, message: 'Blocked unsafe backup file path outside selected folder.' };
+      }
+      const tmpPath = `${targetPath}.tmp`;
+      fs.writeFileSync(tmpPath, encryptedJson, { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmpPath, targetPath);
+      const sizeBytes = fs.statSync(targetPath).size;
+      return {
+        ok: true,
+        filePath: targetPath,
+        sizeBytes,
+        message: `Encrypted backup synced safely to ${targetPath}.`,
+      };
+    } catch (err) {
+      const detail = err && err.message ? ` (${err.message})` : '';
+      return {
+        ok: false,
+        message: `Failed to write encrypted backup to USB folder${detail}.`,
+      };
+    }
   });
 
   // Safe HTTPS-only System Update Checker (highest-SemVer scan + zero-rate-limit GitHub redirect fallback + no-cache)

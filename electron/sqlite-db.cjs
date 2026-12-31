@@ -347,6 +347,19 @@ function initDatabase() {
       `);
     }
 
+    if (db.getVersion() < 4) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS audit_logs (
+          id TEXT PRIMARY KEY,
+          timestamp TEXT NOT NULL,
+          center_id TEXT NOT NULL,
+          data TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_audit_logs_ts ON audit_logs(timestamp DESC);
+        PRAGMA user_version = 4;
+      `);
+    }
+
     migrateLegacyPlaintextSqliteRows();
     return;
   }
@@ -360,15 +373,32 @@ function initDatabase() {
       const wasPlaintext = !isDiskEncryptedString(rawText);
       jsonState = decryptEnvelope(rawText, 'bnis-json-store:singleton');
       if (!Array.isArray(jsonState.attendance)) jsonState.attendance = [];
+      if (!Array.isArray(jsonState.auditLogs)) jsonState.auditLogs = [];
       if (jsonState.vaultMeta === undefined) jsonState.vaultMeta = null;
       if (wasPlaintext) {
         saveJsonAtomic();
       }
     } catch {
-      jsonState = { centers: [], children: [], attendance: [], settings: null, snapshots: [], vaultMeta: null };
+      jsonState = {
+        centers: [],
+        children: [],
+        attendance: [],
+        settings: null,
+        snapshots: [],
+        auditLogs: [],
+        vaultMeta: null,
+      };
     }
   } else {
-    jsonState = { centers: [], children: [], attendance: [], settings: null, snapshots: [], vaultMeta: null };
+    jsonState = {
+      centers: [],
+      children: [],
+      attendance: [],
+      settings: null,
+      snapshots: [],
+      auditLogs: [],
+      vaultMeta: null,
+    };
     saveJsonAtomic();
   }
 }
@@ -623,5 +653,32 @@ module.exports = {
       db.exec('ROLLBACK');
       throw err;
     }
+  },
+  getAuditLogs() {
+    initDatabase();
+    if (mode === 'json') return (jsonState.auditLogs || []).slice(0, 2000);
+    return db
+      .all('SELECT id, data FROM audit_logs ORDER BY timestamp DESC LIMIT 2000')
+      .map((r) => decryptEnvelope(r.data, `audit_logs:${r.id}`));
+  },
+  saveAuditLog(entry) {
+    initDatabase();
+    const ts = entry.timestamp || new Date().toISOString();
+    if (mode === 'json') {
+      jsonState.auditLogs = [entry, ...(jsonState.auditLogs || []).filter((a) => a.id !== entry.id)].slice(0, 2000);
+      saveJsonAtomic();
+      return;
+    }
+    db.run(
+      'INSERT OR REPLACE INTO audit_logs (id, timestamp, center_id, data) VALUES (?, ?, ?, ?)',
+      entry.id,
+      ts,
+      blindToken(entry.centerId || ''),
+      encryptEnvelope(entry, `audit_logs:${entry.id}`)
+    );
+    // Keep rolling newest 2,000 encrypted audit entries so field laptops stay fast
+    db.run(
+      'DELETE FROM audit_logs WHERE id NOT IN (SELECT id FROM audit_logs ORDER BY timestamp DESC LIMIT 2000)'
+    );
   },
 };

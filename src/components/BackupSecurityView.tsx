@@ -25,6 +25,7 @@ import {
 import { storageAdapter } from '../storage/storageAdapter';
 import {
   AppSettings,
+  AttendanceRecord,
   BackupPayload,
   Center,
   ChildRecord,
@@ -46,11 +47,14 @@ import {
 import { APP_VERSION, OFFICIAL_RELEASES_PAGE_URL, applyPwaUpdateNow } from '../utils/updater';
 import { BagongPilipinasLogo } from './BagongPilipinasLogo';
 import { BatangNutriCareLogo } from './BatangNutriCareLogo';
+import { PackageResourcesPanel } from './PackageResourcesPanel';
 import { InlineFeedbackBanner } from './StatusFeedback';
+import { UsbBackupPanel } from './UsbBackupPanel';
 
 interface BackupSecurityViewProps {
   centers: Center[];
   childrenRecords: ChildRecord[];
+  attendanceRecords?: AttendanceRecord[];
   attendanceCount?: number;
   settings: AppSettings;
   snapshots: LocalSnapshot[];
@@ -73,12 +77,14 @@ interface BackupSecurityViewProps {
   onLockVaultNow: () => void;
   onLockNow: () => void;
   onLoadSampleCenter: () => void;
+  onRecordAuditBackup?: (summary: string) => void;
   onNotify: (msg: string) => void;
 }
 
 export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
   centers,
   childrenRecords,
+  attendanceRecords = [],
   attendanceCount = 0,
   settings,
   snapshots,
@@ -98,6 +104,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
   onLockVaultNow,
   onLockNow,
   onLoadSampleCenter,
+  onRecordAuditBackup,
   onNotify,
 }) => {
   const [storageInfo, setStorageInfo] = useState<{ mode: string; location: string }>({
@@ -1401,6 +1408,22 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
           </form>
         </section>
       </div>
+
+      {/* One-Click USB Flash Drive Sync & Automatic Daily Snapshots */}
+      <UsbBackupPanel
+        centers={centers}
+        childrenRecords={childrenRecords}
+        attendanceRecords={attendanceRecords}
+        settings={settings}
+        snapshotCount={snapshots.length}
+        onUpdateSettings={onUpdateSettings}
+        onCreateSnapshot={onCreateSnapshot}
+        onRecordAuditBackup={(summary) => onRecordAuditBackup?.(summary)}
+        onNotify={onNotify}
+      />
+
+      {/* Installed Package, File Path Finder, Resources, Software Licenses & Windows Uninstaller */}
+      <PackageResourcesPanel appVersion={appVersion} onNotify={onNotify} />
     </div>
   );
 };

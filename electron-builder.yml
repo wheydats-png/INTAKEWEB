@@ -1,14 +1,26 @@
 appId: ph.gov.dswd.region12.bnisintake
 productName: BNIS Intake
 copyright: DSWD Field Office XII — Supplementary Feeding Program CY 2026
+asar: true
 directories:
   output: release
 files:
   - dist/**/*
   - electron/**/*
   - package.json
+extraFiles:
+  - from: build/docs
+    to: .
+extraResources:
+  - from: build/docs
+    to: licenses
+  - from: build/icon.ico
+    to: icon.ico
+  - from: build/icon.png
+    to: icon.png
 npmRebuild: false
 win:
+  icon: build/icon.ico
   signAndEditExecutable: false
   target:
     - target: nsis
@@ -19,11 +31,20 @@ win:
         - x64
 nsis:
   artifactName: BNIS-Intake-DSWD12-CY2026-Setup-${version}.${ext}
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
   oneClick: false
+  perMachine: false
+  allowElevation: true
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
   createDesktopShortcut: true
   createStartMenuShortcut: true
+  menuCategory: DSWD Region XII
   shortcutName: BNIS Intake (DSWD XII)
+  uninstallDisplayName: BNIS Intake (DSWD XII SFP CY 2026)
+  license: build/docs/LICENSE.txt
+  include: build/installer.nsh
 portable:
   artifactName: BNIS-Intake-DSWD12-CY2026-Portable-${version}.${ext}

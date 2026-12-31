@@ -148,9 +148,10 @@ export const BatchWeighingView: React.FC<BatchWeighingViewProps> = ({
               compact
               value={batchDate}
               onChange={setBatchDate}
-              placeholder="MMMM/DD/YYYY"
-              ariaLabel="Batch fill weighing date"
-              className="w-44"
+              displayFormat="words"
+              placeholder="e.g., 4 → April 15, 2026"
+              ariaLabel="Batch fill weighing date in words"
+              className="w-48"
             />
             <button
               type="button"
@@ -183,7 +184,7 @@ export const BatchWeighingView: React.FC<BatchWeighingViewProps> = ({
               <th className="py-3.5 px-4 min-w-[210px]">Child Name (Male → Female A–Z)</th>
               <th className="py-3.5 px-3.5 w-14">Sex</th>
               <th className="py-3.5 px-3.5 w-28">List</th>
-              <th className="py-3.5 px-3.5 w-48">Weighing Date (MMMM/DD/YYYY)</th>
+              <th className="py-3.5 px-3.5 w-52">Weighing Date (In Words)</th>
               <th className="py-3.5 px-3.5 w-32">Height (cm)</th>
               <th className="py-3.5 px-3.5 w-32">Weight (kg)</th>
               <th className="py-3.5 px-3.5 w-32">WFA</th>
@@ -226,7 +227,8 @@ export const BatchWeighingView: React.FC<BatchWeighingViewProps> = ({
                       compact
                       value={entry.date}
                       onChange={(iso) => updateRow(child, { date: iso })}
-                      placeholder="MMMM/DD/YYYY"
+                      displayFormat="words"
+                      placeholder="e.g., 4 → April 15, 2026"
                       ariaLabel={`Weighing date for ${formatChildIntakeName(child)}`}
                     />
                   </td>

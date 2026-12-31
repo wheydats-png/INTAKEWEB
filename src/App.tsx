@@ -10,8 +10,10 @@ import {
   Building2,
   CheckCircle2,
   Download,
+  FileSpreadsheet,
   FileText,
   HardDrive,
+  History,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -26,6 +28,7 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { AuditLogView } from './components/AuditLogView';
 import { BackupSecurityView } from './components/BackupSecurityView';
 import { BatchWeighingView } from './components/BatchWeighingView';
 import { BnisTrackerView } from './components/BnisTrackerView';
@@ -35,6 +38,7 @@ import { ChildIntakeModal } from './components/ChildIntakeModal';
 import { CompletenessAuditModal } from './components/CompletenessAuditModal';
 import { DashboardView } from './components/DashboardView';
 import { DocumentStudioView } from './components/DocumentStudioView';
+import { ExcelMergeModal } from './components/ExcelMergeModal';
 import { FastBatchEncodingView } from './components/FastBatchEncodingView';
 import { FeedingAttendanceView } from './components/FeedingAttendanceView';
 import { HelpGuideModal } from './components/HelpGuideModal';
@@ -58,6 +62,9 @@ import { DEFAULT_SETTINGS, storageAdapter } from './storage/storageAdapter';
 import {
   AppSettings,
   AttendanceRecord,
+  AuditLogAction,
+  AuditLogEntity,
+  AuditLogEntry,
   BackupPayload,
   BeneficiaryType,
   Center,
@@ -67,7 +74,12 @@ import {
   SystemUpdateCheckResult,
 } from './types/bnis';
 import { VaultStatusInfo, encryptBackupPayload } from './utils/cryptoVault';
-import { beneficiaryTypeLabel, formatChildIntakeName } from './utils/formatters';
+import {
+  beneficiaryTypeLabel,
+  formatChildIntakeName,
+  generateId,
+  todayIsoDate,
+} from './utils/formatters';
 import { PdfDocumentType, generateOfficialPdf } from './utils/pdfStudio';
 import { APP_VERSION, checkForSystemUpdates } from './utils/updater';
 
@@ -81,6 +93,7 @@ type WorkspaceView =
   | 'BNIS_TRACKER'
   | 'LGU_REPORTS'
   | 'DOCUMENT_STUDIO'
+  | 'AUDIT_LOG'
   | 'BACKUP';
 
 interface ConfirmDialogState {
@@ -103,6 +116,7 @@ export default function App() {
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [snapshots, setSnapshots] = useState<LocalSnapshot[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [vaultStatus, setVaultStatus] = useState<VaultStatusInfo | null>(null);
   const [vaultLocked, setVaultLocked] = useState(false);
   const [pinUnlocked, setPinUnlocked] = useState(false);
@@ -148,6 +162,7 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [excelMergeOpen, setExcelMergeOpen] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [toast, setToast] = useState<{ message: string; variant: FeedbackVariant } | null>(null);
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
@@ -194,6 +209,7 @@ export default function App() {
       setAttendanceRecords(data.attendance || []);
       setSettings(data.settings);
       setSnapshots(data.snapshots);
+      setAuditLogs(data.auditLogs || []);
       if (!data.settings.pinEnabled) {
         setPinUnlocked(true);
       }
@@ -318,6 +334,82 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeCenter, isCenterSubView]);
 
+  const autoSnapshotRunningRef = useRef(false);
+
+  const recordAuditLog = useCallback(
+    async (params: {
+      action: AuditLogAction;
+      entityType: AuditLogEntity;
+      entityId: string;
+      entityLabel: string;
+      centerId?: string | null;
+      centerName?: string;
+      summary: string;
+    }) => {
+      try {
+        const resolvedCenterId = params.centerId || undefined;
+        const resolvedCenterName =
+          params.centerName ||
+          (resolvedCenterId ? centers.find((c) => c.id === resolvedCenterId)?.facilityName : undefined);
+        const entry: AuditLogEntry = {
+          id: generateId(),
+          timestamp: new Date().toISOString(),
+          operatorName: operatorName.trim() || 'Workstation Operator',
+          action: params.action,
+          entityType: params.entityType,
+          entityId: params.entityId,
+          centerId: resolvedCenterId,
+          centerName: resolvedCenterName,
+          recordLabel: params.entityLabel,
+          summary: params.summary,
+        };
+        await storageAdapter.appendAuditLog(entry);
+        setAuditLogs((prev) => [entry, ...prev].slice(0, 2000));
+      } catch {
+        // Non-blocking audit persistence failure
+      }
+    },
+    [operatorName, centers]
+  );
+
+  const maybeRunDailyAutoSnapshot = useCallback(
+    async (
+      nextCenters: Center[],
+      nextChildren: ChildRecord[],
+      nextAttendance: AttendanceRecord[]
+    ) => {
+      const latestSettings = settingsRef.current;
+      if (latestSettings.autoDailySnapshotEnabled === false) return;
+      const today = todayIsoDate();
+      if (latestSettings.lastAutoSnapshotDate === today) return;
+      if (autoSnapshotRunningRef.current) return;
+      if (nextCenters.length === 0 && nextChildren.length === 0) return;
+
+      autoSnapshotRunningRef.current = true;
+      try {
+        await storageAdapter.createSnapshot(
+          `Daily auto-snapshot (${today})`,
+          nextCenters,
+          nextChildren,
+          nextAttendance
+        );
+        const nextSettings: AppSettings = {
+          ...settingsRef.current,
+          lastAutoSnapshotDate: today,
+        };
+        setSettings(nextSettings);
+        await storageAdapter.saveSettings(nextSettings);
+        const reloaded = await storageAdapter.loadAll();
+        setSnapshots(reloaded.snapshots);
+      } catch {
+        // Non-fatal background snapshot
+      } finally {
+        autoSnapshotRunningRef.current = false;
+      }
+    },
+    []
+  );
+
   // Persistence Handlers
   const handleUpdateSettings = async (patch: Partial<AppSettings>) => {
     const next: AppSettings = { ...settings, ...patch };
@@ -349,12 +441,24 @@ export default function App() {
 
   const handleSaveCenter = async (center: Center) => {
     try {
+      const isEdit = centers.some((c) => c.id === center.id);
       await storageAdapter.saveCenter(center);
-      setCenters((prev) => {
-        const exists = prev.some((c) => c.id === center.id);
-        return exists ? prev.map((c) => (c.id === center.id ? center : c)) : [center, ...prev];
-      });
+      const nextCenters = isEdit
+        ? centers.map((c) => (c.id === center.id ? center : c))
+        : [center, ...centers];
+      setCenters(nextCenters);
       setActiveCenterId(center.id);
+      void recordAuditLog({
+        action: isEdit ? 'UPDATE' : 'CREATE',
+        entityType: 'CENTER',
+        entityId: center.id,
+        entityLabel: center.facilityName,
+        centerId: center.id,
+        summary: isEdit
+          ? `Updated facility details (${center.cityMunicipality}, ${center.province} · ${center.cycleYear})`
+          : `Created new ${center.category} facility in Brgy. ${center.locationBarangay}, ${center.cityMunicipality}`,
+      });
+      void maybeRunDailyAutoSnapshot(nextCenters, childrenRecords, attendanceRecords);
       notify(`Saved facility: ${center.facilityName}`, 'success');
     } catch {
       notify(`Failed to save facility "${center.facilityName}". Please try again.`, 'error');
@@ -384,6 +488,14 @@ export default function App() {
             setView('DASHBOARD');
           }
           setConfirmDialog(null);
+          void recordAuditLog({
+            action: 'DELETE',
+            entityType: 'CENTER',
+            entityId: center.id,
+            entityLabel: center.facilityName,
+            centerId: center.id,
+            summary: `Deleted facility along with ${childIds.length} child record(s) and ${attendanceIds.length} feeding log(s)`,
+          });
           notify(`Deleted center: ${center.facilityName}`, 'warning');
         } catch {
           setConfirmDialog(null);
@@ -395,11 +507,23 @@ export default function App() {
 
   const handleSaveChild = async (child: ChildRecord) => {
     try {
+      const isEdit = childrenRecords.some((c) => c.id === child.id);
       await storageAdapter.saveChild(child);
-      setChildrenRecords((prev) => {
-        const exists = prev.some((c) => c.id === child.id);
-        return exists ? prev.map((c) => (c.id === child.id ? child : c)) : [...prev, child];
+      const nextChildren = isEdit
+        ? childrenRecords.map((c) => (c.id === child.id ? child : c))
+        : [...childrenRecords, child];
+      setChildrenRecords(nextChildren);
+      void recordAuditLog({
+        action: isEdit ? 'UPDATE' : 'CREATE',
+        entityType: 'CHILD',
+        entityId: child.id,
+        entityLabel: `${formatChildIntakeName(child)} (${child.childCode})`,
+        centerId: child.centerId,
+        summary: isEdit
+          ? `Updated beneficiary profile / NS measurements (${beneficiaryTypeLabel(child.beneficiaryType)})`
+          : `Encoded new ${beneficiaryTypeLabel(child.beneficiaryType)} beneficiary`,
       });
+      void maybeRunDailyAutoSnapshot(centers, nextChildren, attendanceRecords);
       notify(
         `Saved ${formatChildIntakeName(child)} (${beneficiaryTypeLabel(child.beneficiaryType)})`,
         'success'
@@ -414,16 +538,75 @@ export default function App() {
     try {
       await storageAdapter.saveChildrenBulk(records);
       const map = new Map(records.map((u) => [u.id, u]));
-      setChildrenRecords((prev) => {
-        const existingIds = new Set(prev.map((c) => c.id));
-        const added = records.filter((u) => !existingIds.has(u.id));
-        return [...prev.map((c) => map.get(c.id) || c), ...added];
+      const existingIds = new Set(childrenRecords.map((c) => c.id));
+      const added = records.filter((u) => !existingIds.has(u.id));
+      const updatedCount = records.length - added.length;
+      const nextChildren = [...childrenRecords.map((c) => map.get(c.id) || c), ...added];
+      setChildrenRecords(nextChildren);
+      const targetCenterId = records[0]?.centerId || activeCenterId || null;
+      void recordAuditLog({
+        action: added.length > 0 && updatedCount === 0 ? 'CREATE' : 'UPDATE',
+        entityType: 'CHILD',
+        entityId: targetCenterId || 'bulk-batch',
+        entityLabel: `Batch Operation (${records.length} children)`,
+        centerId: targetCenterId,
+        summary: `Saved ${records.length} child record(s) in batch (${added.length} new, ${updatedCount} updated)`,
       });
+      void maybeRunDailyAutoSnapshot(centers, nextChildren, attendanceRecords);
       notify(`Saved ${records.length} child record(s).`, 'success');
     } catch {
       notify('Failed to save batch child records. Please check local storage and try again.', 'error');
       throw new Error('Failed to save child records.');
     }
+  };
+
+  const handleCommitExcelMerge = async (params: {
+    targetCenter: Center;
+    recordsToSave: ChildRecord[];
+    newCount: number;
+    updatedCount: number;
+    skippedCount: number;
+    fileName: string;
+  }) => {
+    // 1. Always create an automatic Pre-Merge Local Recovery Snapshot before writing
+    await storageAdapter.createSnapshot(
+      `Pre-merge snapshot: ${params.fileName}`,
+      centers,
+      childrenRecords,
+      attendanceRecords
+    );
+
+    // 2. Persist approved new & merged records
+    if (params.recordsToSave.length > 0) {
+      await storageAdapter.saveChildrenBulk(params.recordsToSave);
+    }
+
+    const map = new Map(params.recordsToSave.map((u) => [u.id, u]));
+    const existingIds = new Set(childrenRecords.map((c) => c.id));
+    const added = params.recordsToSave.filter((u) => !existingIds.has(u.id));
+    const nextChildren = [...childrenRecords.map((c) => map.get(c.id) || c), ...added];
+    setChildrenRecords(nextChildren);
+
+    const reloaded = await storageAdapter.loadAll();
+    setSnapshots(reloaded.snapshots);
+
+    await recordAuditLog({
+      action: 'MERGE',
+      entityType: 'SYSTEM',
+      entityId: params.targetCenter.id,
+      entityLabel: params.targetCenter.facilityName,
+      centerId: params.targetCenter.id,
+      summary: `Merged "${params.fileName}": +${params.newCount} new, ${params.updatedCount} updated, ${params.skippedCount} skipped (Pre-merge recovery snapshot saved)`,
+    });
+
+    void maybeRunDailyAutoSnapshot(centers, nextChildren, attendanceRecords);
+    setExcelMergeOpen(false);
+    setActiveCenterId(params.targetCenter.id);
+    setView('ROSTER');
+    notify(
+      `Merged Excel into ${params.targetCenter.facilityName}: +${params.newCount} new, ${params.updatedCount} updated (Pre-merge snapshot saved).`,
+      'success'
+    );
   };
 
   const handleChangeChildStatus = async (child: ChildRecord, nextType: BeneficiaryType) => {
@@ -436,6 +619,14 @@ export default function App() {
       };
       await storageAdapter.saveChild(updated);
       setChildrenRecords((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      void recordAuditLog({
+        action: 'UPDATE',
+        entityType: 'CHILD',
+        entityId: child.id,
+        entityLabel: `${formatChildIntakeName(child)} (${child.childCode})`,
+        centerId: child.centerId,
+        summary: `Changed list status from ${beneficiaryTypeLabel(previousChild.beneficiaryType)} to ${beneficiaryTypeLabel(nextType)}`,
+      });
       notifyWithUndo(
         `Moved ${formatChildIntakeName(child)} to ${beneficiaryTypeLabel(nextType)} list.`,
         async () => {
@@ -443,6 +634,14 @@ export default function App() {
           setChildrenRecords((prev) =>
             prev.map((c) => (c.id === previousChild.id ? previousChild : c))
           );
+          void recordAuditLog({
+            action: 'RESTORE',
+            entityType: 'CHILD',
+            entityId: previousChild.id,
+            entityLabel: `${formatChildIntakeName(previousChild)} (${previousChild.childCode})`,
+            centerId: previousChild.centerId,
+            summary: `Reverted status back to ${beneficiaryTypeLabel(previousChild.beneficiaryType)}`,
+          });
           notify(
             `Restored ${formatChildIntakeName(previousChild)} to ${beneficiaryTypeLabel(
               previousChild.beneficiaryType
@@ -488,11 +687,27 @@ export default function App() {
           await storageAdapter.deleteChild(deletedChild.id);
           setChildrenRecords((prev) => prev.filter((c) => c.id !== deletedChild.id));
           setConfirmDialog(null);
+          void recordAuditLog({
+            action: 'DELETE',
+            entityType: 'CHILD',
+            entityId: deletedChild.id,
+            entityLabel: `${formatChildIntakeName(deletedChild)} (${deletedChild.childCode})`,
+            centerId: deletedChild.centerId,
+            summary: `Deleted beneficiary record from ${beneficiaryTypeLabel(deletedChild.beneficiaryType)} list`,
+          });
           notifyWithUndo(`Deleted ${formatChildIntakeName(deletedChild)}.`, async () => {
             await storageAdapter.saveChild(deletedChild);
             setChildrenRecords((prev) =>
               prev.some((c) => c.id === deletedChild.id) ? prev : [...prev, deletedChild]
             );
+            void recordAuditLog({
+              action: 'RESTORE',
+              entityType: 'CHILD',
+              entityId: deletedChild.id,
+              entityLabel: `${formatChildIntakeName(deletedChild)} (${deletedChild.childCode})`,
+              centerId: deletedChild.centerId,
+              summary: 'Restored deleted beneficiary via Undo',
+            });
             notify(`Restored ${formatChildIntakeName(deletedChild)}.`, 'success');
           });
         } catch {
@@ -505,11 +720,21 @@ export default function App() {
 
   const handleSaveAttendance = async (record: AttendanceRecord) => {
     try {
+      const isEdit = attendanceRecords.some((a) => a.id === record.id);
       await storageAdapter.saveAttendance(record);
-      setAttendanceRecords((prev) => {
-        const exists = prev.some((a) => a.id === record.id);
-        return exists ? prev.map((a) => (a.id === record.id ? record : a)) : [...prev, record];
+      const nextAttendance = isEdit
+        ? attendanceRecords.map((a) => (a.id === record.id ? record : a))
+        : [...attendanceRecords, record];
+      setAttendanceRecords(nextAttendance);
+      void recordAuditLog({
+        action: isEdit ? 'UPDATE' : 'CREATE',
+        entityType: 'ATTENDANCE',
+        entityId: record.id,
+        entityLabel: `Feeding Sheet (${record.date})`,
+        centerId: record.centerId,
+        summary: `Logged ${record.presentChildIds.length} present child(ren) for feeding date ${record.date}`,
       });
+      void maybeRunDailyAutoSnapshot(centers, childrenRecords, nextAttendance);
     } catch {
       notify('Failed to save feeding attendance record. Please try again.', 'error');
       throw new Error('Failed to save attendance.');
@@ -518,8 +743,19 @@ export default function App() {
 
   const handleDeleteAttendance = async (attendanceId: string) => {
     try {
+      const existing = attendanceRecords.find((a) => a.id === attendanceId);
       await storageAdapter.deleteAttendance(attendanceId);
       setAttendanceRecords((prev) => prev.filter((a) => a.id !== attendanceId));
+      void recordAuditLog({
+        action: 'DELETE',
+        entityType: 'ATTENDANCE',
+        entityId: attendanceId,
+        entityLabel: existing ? `Feeding Sheet (${existing.date})` : 'Feeding Sheet',
+        centerId: existing?.centerId || null,
+        summary: existing
+          ? `Cleared feeding attendance sheet for ${existing.date}`
+          : 'Cleared feeding attendance sheet',
+      });
     } catch {
       notify('Failed to clear feeding attendance record.', 'error');
       throw new Error('Failed to delete attendance.');
@@ -634,6 +870,13 @@ export default function App() {
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     void handleUpdateSettings({ lastBackupAt: payload.exportedAt, backupReminderDismissedAt: null });
+    void recordAuditLog({
+      action: 'BACKUP',
+      entityType: 'SYSTEM',
+      entityId: `json-${stamp}`,
+      entityLabel: `BNIS_Intake_DSWD12_Backup_${stamp}.json`,
+      summary: `Exported standard JSON backup (${centers.length} centers, ${childrenRecords.length} children)`,
+    });
     notify('Exported full JSON backup (including feeding logs).');
   };
 
@@ -653,6 +896,13 @@ export default function App() {
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     await handleUpdateSettings({ lastBackupAt: payload.exportedAt, backupReminderDismissedAt: null });
+    void recordAuditLog({
+      action: 'BACKUP',
+      entityType: 'SYSTEM',
+      entityId: `vault-${stamp}`,
+      entityLabel: `BNIS_Intake_DSWD12_Encrypted_Vault_${stamp}.bnis.json`,
+      summary: `Exported AES-256-GCM encrypted vault backup (${centers.length} centers, ${childrenRecords.length} children)`,
+    });
     notify('Exported AES-256-GCM encrypted vault backup (.bnis.json).');
   };
 
@@ -669,6 +919,7 @@ export default function App() {
     setAttendanceRecords(data.attendance || []);
     setSettings(data.settings);
     setSnapshots(data.snapshots);
+    setAuditLogs(data.auditLogs || []);
     setPinUnlocked(!data.settings.pinEnabled);
     setVaultLocked(false);
     return true;
@@ -680,10 +931,22 @@ export default function App() {
     setChildrenRecords([]);
     setAttendanceRecords([]);
     setSnapshots([]);
+    setAuditLogs([]);
     setVaultLocked(true);
   };
 
   const executeLogout = () => {
+    void recordAuditLog({
+      action: 'SESSION',
+      entityType: 'SYSTEM',
+      entityId: 'session-logout',
+      entityLabel: operatorName.trim() || 'Workstation Operator',
+      summary: vaultStatus?.passphraseEnabled
+        ? 'Logged out and locked AES-256 encrypted vault'
+        : settings.pinEnabled
+          ? 'Logged out and locked workstation with PIN'
+          : 'Signed out of workstation session',
+    });
     setCenterModalState({ open: false, editing: null });
     setChildModalState({
       open: false,
@@ -697,6 +960,7 @@ export default function App() {
     setHelpOpen(false);
     setAuditOpen(false);
     setQrOpen(false);
+    setExcelMergeOpen(false);
     setMobileMenuOpen(false);
     setActiveCenterId(null);
     setView('DASHBOARD');
@@ -740,6 +1004,24 @@ export default function App() {
       // Ignore storage errors
     }
     setSessionLoggedOut(false);
+    void (async () => {
+      try {
+        const entry: AuditLogEntry = {
+          id: generateId(),
+          timestamp: new Date().toISOString(),
+          operatorName: name.trim() || 'Workstation Operator',
+          action: 'SESSION',
+          entityType: 'SYSTEM',
+          entityId: 'session-signin',
+          recordLabel: name.trim() || 'Workstation Operator',
+          summary: 'Signed into offline workstation session',
+        };
+        await storageAdapter.appendAuditLog(entry);
+        setAuditLogs((prev) => [entry, ...prev].slice(0, 2000));
+      } catch {
+        // Non-blocking
+      }
+    })();
     if (openSecuritySettings) {
       setView('BACKUP');
       notify('Signed in. You can enable a 4-Digit PIN or Master Vault Passphrase below.', 'info');
@@ -804,6 +1086,16 @@ export default function App() {
     if (Object.keys(settingsPatch).length > 0) {
       await handleUpdateSettings(settingsPatch);
     }
+    void recordAuditLog({
+      action: 'RESTORE',
+      entityType: 'SYSTEM',
+      entityId: payload.exportedAt || 'backup-restore',
+      entityLabel: mode === 'merge' ? 'Backup Merge' : 'Full Vault Restore',
+      summary:
+        mode === 'merge'
+          ? `Merged backup file (${res.centers.length} centers, ${res.children.length} children total)`
+          : `Restored backup replacing local database (${res.centers.length} centers, ${res.children.length} children)`,
+    });
     notify(
       mode === 'merge'
         ? `Merged backup (${res.centers.length} centers, ${res.children.length} children total).`
@@ -885,6 +1177,8 @@ export default function App() {
         return `${activeCenter?.facilityName || 'Center'} / BNIS Portal Tracker`;
       case 'DOCUMENT_STUDIO':
         return 'Document Studio (PDF & Excel)';
+      case 'AUDIT_LOG':
+        return 'Encrypted Offline Audit Log';
       case 'BACKUP':
         return 'Settings, Updates & Security';
     }
@@ -903,6 +1197,11 @@ export default function App() {
             }}
             className="flex items-center gap-2 text-xs font-bold tracking-tight text-white whitespace-nowrap cursor-pointer"
           >
+            <img
+              src="./assets/aistudio/child-safe-zone_3c445952.jpg"
+              alt="BNIS Intake Icon"
+              className="w-6 h-6 bg-white p-0.5 border border-white/40 object-contain shrink-0"
+            />
             <span>BNIS Intake</span>
             <span className="text-[10px] font-mono-num font-semibold text-white/80">
               v{appVersion}
@@ -941,6 +1240,7 @@ export default function App() {
             { id: 'DASHBOARD', label: 'Centers Table', icon: LayoutDashboard },
             { id: 'LGU_REPORTS', label: 'LGU Reports', icon: BarChart3 },
             { id: 'DOCUMENT_STUDIO', label: 'Document Studio', icon: FileText },
+            { id: 'AUDIT_LOG', label: 'Audit Log', icon: History },
             { id: 'BACKUP', label: 'Settings & Security', icon: Settings },
           ] as { id: WorkspaceView; label: string; icon: React.ComponentType<{ className?: string }> }[]
         ).map((item) => {
@@ -970,11 +1270,30 @@ export default function App() {
                   Update
                 </span>
               )}
+              {item.id === 'AUDIT_LOG' && auditLogs.length > 0 && (!sidebarCollapsed || mobile) && (
+                <span className="font-mono-num text-[10px] opacity-80 shrink-0">
+                  {auditLogs.length}
+                </span>
+              )}
             </button>
           );
         })}
 
         <div className="my-1.5 border-t border-[#BCC6D6] dark:border-[#2B364A]" />
+
+        {/* Quick Multi-CDW Excel Merge */}
+        <button
+          type="button"
+          onClick={() => {
+            setExcelMergeOpen(true);
+            setMobileMenuOpen(false);
+          }}
+          title="Import & Merge CDW Excel Masterlist (.xlsx / .csv)"
+          className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-semibold border border-transparent text-[#111824] dark:text-[#ECF2FA] hover:bg-[#DDEAFD] dark:hover:bg-[#243652] hover:border-[#9AA7BA] dark:hover:border-[#35435A] whitespace-nowrap cursor-pointer"
+        >
+          <FileSpreadsheet className="w-3.5 h-3.5 shrink-0 text-[#4D7C1F] dark:text-[#98CE5B]" />
+          {(!sidebarCollapsed || mobile) && <span className="truncate">Merge CDW Excel</span>}
+        </button>
 
         {/* Quick Global QR Scanner */}
         <button
@@ -1268,6 +1587,8 @@ export default function App() {
               onDeleteCenter={handleDeleteCenter}
               onLoadSampleCenter={() => void handleLoadSampleCenter()}
               onRollForwardCenter={(ct) => setRollForwardCenter(ct)}
+              onOpenExcelMerge={() => setExcelMergeOpen(true)}
+              onOpenUsbBackup={() => setView('BACKUP')}
             />
           )}
 
@@ -1281,6 +1602,7 @@ export default function App() {
                 setActiveCenterId(id);
                 setView('ROSTER');
               }}
+              onOpenExcelMerge={() => setExcelMergeOpen(true)}
               onNotify={notify}
             />
           )}
@@ -1422,10 +1744,19 @@ export default function App() {
             />
           )}
 
+          {view === 'AUDIT_LOG' && (
+            <AuditLogView
+              auditLogs={auditLogs}
+              centers={centers}
+              onNotify={notify}
+            />
+          )}
+
           {view === 'BACKUP' && (
             <BackupSecurityView
               centers={centers}
               childrenRecords={childrenRecords}
+              attendanceRecords={attendanceRecords}
               attendanceCount={attendanceRecords.length}
               settings={settings}
               snapshots={snapshots}
@@ -1445,6 +1776,15 @@ export default function App() {
               onLockVaultNow={handleLockVaultNow}
               onLockNow={() => setPinUnlocked(false)}
               onLoadSampleCenter={() => void handleLoadSampleCenter()}
+              onRecordAuditBackup={(summary) =>
+                void recordAuditLog({
+                  action: 'BACKUP',
+                  entityType: 'SYSTEM',
+                  entityId: 'usb-sync',
+                  entityLabel: 'USB Flash Drive Backup',
+                  summary,
+                })
+              }
               onNotify={notify}
             />
           )}
@@ -1554,6 +1894,17 @@ export default function App() {
             });
           }}
           onClose={() => setQrOpen(false)}
+        />
+      )}
+
+      {excelMergeOpen && (
+        <ExcelMergeModal
+          centers={centers}
+          childrenRecords={childrenRecords}
+          defaultCenterId={activeCenterId}
+          onClose={() => setExcelMergeOpen(false)}
+          onCreateQuickCenter={handleSaveCenter}
+          onCommitMerge={handleCommitExcelMerge}
         />
       )}
 

@@ -495,12 +495,13 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
-          <label className={labelCls}>Date of Weighing (MMMM/DD/YYYY)</label>
+          <label className={labelCls}>Date of Weighing (In Words)</label>
           <DswdDateInput
             value={entry.date}
             onChange={(iso) => setEntry((prev) => ({ ...prev, date: iso }))}
-            placeholder="MMMM/DD/YYYY"
-            ariaLabel={`${title} date`}
+            displayFormat="words"
+            placeholder="e.g., 4 → April 15, 2026"
+            ariaLabel={`${title} date in words`}
           />
         </div>
         <div>
@@ -1436,12 +1437,13 @@ export const ChildIntakeModal: React.FC<ChildIntakeModalProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className={labelCls}>Referral Date (MMMM/DD/YYYY)</label>
+                    <label className={labelCls}>Referral Date (In Words)</label>
                     <DswdDateInput
                       value={referralDate}
                       onChange={setReferralDate}
-                      placeholder="MMMM/DD/YYYY"
-                      ariaLabel="Referral Follow-Up Date"
+                      displayFormat="words"
+                      placeholder="e.g., 4 → April 15, 2026"
+                      ariaLabel="Referral Follow-Up Date in words"
                     />
                   </div>
                   <div>

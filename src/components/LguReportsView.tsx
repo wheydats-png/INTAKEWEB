@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   FileText,
   Printer,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -32,6 +33,7 @@ interface LguReportsViewProps {
   attendanceRecords: AttendanceRecord[];
   settings: AppSettings;
   onOpenCenter: (centerId: string) => void;
+  onOpenExcelMerge?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -41,6 +43,7 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
   attendanceRecords,
   settings,
   onOpenCenter,
+  onOpenExcelMerge,
   onNotify,
 }) => {
   const [selectedLgu, setSelectedLgu] = useState<string>('ALL');
@@ -389,6 +392,18 @@ export const LguReportsView: React.FC<LguReportsViewProps> = ({
                 <FileSpreadsheet className="w-3.5 h-3.5 text-[#4D7C1F] dark:text-[#98CE5B]" />
                 {busyAction === 'excel' ? 'Exporting…' : 'Export Excel (.xlsx)'}
               </button>
+
+              {onOpenExcelMerge && (
+                <button
+                  type="button"
+                  onClick={onOpenExcelMerge}
+                  className="inline-flex items-center gap-1.5 java-btn px-3 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  title="Consolidate a CDW-submitted Excel masterlist (.xlsx / .csv) with conflict preview"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[#1E4D8C] dark:text-[#6DA3F5]" />
+                  Import / Merge CDW Excel
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">

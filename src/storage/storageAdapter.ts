@@ -1,4 +1,12 @@
-import { AppSettings, AttendanceRecord, BackupPayload, Center, ChildRecord, LocalSnapshot } from '../types/bnis';
+import {
+  AppSettings,
+  AttendanceRecord,
+  AuditLogEntry,
+  BackupPayload,
+  Center,
+  ChildRecord,
+  LocalSnapshot,
+} from '../types/bnis';
 import {
   EncryptedRecordEnvelope,
   VaultEncryptionMode,
@@ -16,12 +24,13 @@ import { generateId } from '../utils/formatters';
 import { DEFAULT_UPDATE_FEED_URL } from '../utils/updater';
 
 const DB_NAME = 'BNISIntakeDB';
-const DB_VERSION = 3; // Forward-only v3 adds _vault_keys store for AES-256-GCM encryption
+const DB_VERSION = 4; // Forward-only v4 adds encrypted audit_logs store
 const STORE_CENTERS = 'centers';
 const STORE_CHILDREN = 'children';
 const STORE_ATTENDANCE = 'attendance';
 const STORE_SETTINGS = 'settings';
 const STORE_SNAPSHOTS = 'snapshots';
+const STORE_AUDIT_LOGS = 'audit_logs';
 const STORE_VAULT_KEYS = '_vault_keys';
 
 const DEVICE_KEY_RECORD_ID = 'device-aes256-key';
@@ -47,6 +56,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pinSalt: null,
   lastBackupAt: null,
   backupReminderDismissedAt: null,
+  usbBackupDirPath: null,
+  lastUsbBackupAt: null,
+  autoDailySnapshotEnabled: true,
+  lastAutoSnapshotDate: null,
   helpLanguage: 'en',
   schemaVersion: DB_VERSION,
 };
@@ -80,6 +93,10 @@ function openIndexedDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_SNAPSHOTS)) {
         db.createObjectStore(STORE_SNAPSHOTS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_AUDIT_LOGS)) {
+        const auditStore = db.createObjectStore(STORE_AUDIT_LOGS, { keyPath: 'id' });
+        auditStore.createIndex('by_timestamp', 'timestamp', { unique: false });
       }
       if (!db.objectStoreNames.contains(STORE_VAULT_KEYS)) {
         db.createObjectStore(STORE_VAULT_KEYS, { keyPath: 'id' });
@@ -457,7 +474,9 @@ export const storageAdapter = {
     attendance: AttendanceRecord[];
     settings: AppSettings;
     snapshots: LocalSnapshot[];
+    auditLogs?: AuditLogEntry[];
   }): Promise<void> {
+    const auditLogs = data.auditLogs || [];
     if (this.isElectronDesktop()) {
       const encCenters = await Promise.all(
         data.centers.map((c) => wrapForElectronIfPassphrase(c, STORE_CENTERS))
@@ -487,16 +506,27 @@ export const storageAdapter = {
         });
         await window.bnisDesktop!.saveSnapshot(encSnap);
       }
+      if (window.bnisDesktop!.saveAuditLog) {
+        for (const log of auditLogs) {
+          const encLog = await wrapForElectronIfPassphrase(log, STORE_AUDIT_LOGS, {
+            timestamp: log.timestamp,
+            centerId: log.centerId || '',
+          });
+          await window.bnisDesktop!.saveAuditLog(encLog);
+        }
+      }
       return;
     }
 
-    const [encCenters, encChildren, encAttendance, encSettings, encSnapshots] = await Promise.all([
-      Promise.all(data.centers.map((c) => encryptForBrowserStore(c, STORE_CENTERS))),
-      Promise.all(data.children.map((ch) => encryptForBrowserStore(ch, STORE_CHILDREN))),
-      Promise.all(data.attendance.map((a) => encryptForBrowserStore(a, STORE_ATTENDANCE))),
-      encryptForBrowserStore(data.settings, STORE_SETTINGS),
-      Promise.all(data.snapshots.map((s) => encryptForBrowserStore(s, STORE_SNAPSHOTS))),
-    ]);
+    const [encCenters, encChildren, encAttendance, encSettings, encSnapshots, encAuditLogs] =
+      await Promise.all([
+        Promise.all(data.centers.map((c) => encryptForBrowserStore(c, STORE_CENTERS))),
+        Promise.all(data.children.map((ch) => encryptForBrowserStore(ch, STORE_CHILDREN))),
+        Promise.all(data.attendance.map((a) => encryptForBrowserStore(a, STORE_ATTENDANCE))),
+        encryptForBrowserStore(data.settings, STORE_SETTINGS),
+        Promise.all(data.snapshots.map((s) => encryptForBrowserStore(s, STORE_SNAPSHOTS))),
+        Promise.all(auditLogs.map((l) => encryptForBrowserStore(l, STORE_AUDIT_LOGS))),
+      ]);
 
     await Promise.all([
       idbReplaceStore(STORE_CENTERS, encCenters),
@@ -504,6 +534,7 @@ export const storageAdapter = {
       idbReplaceStore(STORE_ATTENDANCE, encAttendance),
       idbPut(STORE_SETTINGS, encSettings),
       idbReplaceStore(STORE_SNAPSHOTS, encSnapshots),
+      idbReplaceStore(STORE_AUDIT_LOGS, encAuditLogs),
     ]);
   },
 
@@ -512,7 +543,7 @@ export const storageAdapter = {
       const dbPath = await window.bnisDesktop!.getDbPath();
       return { mode: 'SQLite (Windows Desktop)', location: dbPath };
     }
-    return { mode: 'IndexedDB (Offline PWA)', location: 'Encrypted Local IndexedDB (AES-256-GCM · v3)' };
+    return { mode: 'IndexedDB (Offline PWA)', location: 'Encrypted Local IndexedDB (AES-256-GCM · v4)' };
   },
 
   async loadAll(): Promise<{
@@ -521,14 +552,16 @@ export const storageAdapter = {
     attendance: AttendanceRecord[];
     settings: AppSettings;
     snapshots: LocalSnapshot[];
+    auditLogs: AuditLogEntry[];
   }> {
     if (this.isElectronDesktop()) {
-      const [rawCenters, rawChildren, rawAttendance, rawSettings, rawSnapshots] = await Promise.all([
+      const [rawCenters, rawChildren, rawAttendance, rawSettings, rawSnapshots, rawAuditLogs] = await Promise.all([
         window.bnisDesktop!.getAllCenters(),
         window.bnisDesktop!.getAllChildren(),
         window.bnisDesktop!.getAllAttendance ? window.bnisDesktop!.getAllAttendance() : Promise.resolve([]),
         window.bnisDesktop!.getSettings(),
         window.bnisDesktop!.getSnapshots(),
+        window.bnisDesktop!.getAuditLogs ? window.bnisDesktop!.getAuditLogs() : Promise.resolve([]),
       ]);
 
       const key = activeVaultMode === 'passphrase-vault' ? activeVaultKey : null;
@@ -542,6 +575,11 @@ export const storageAdapter = {
       const snapshotsRes = await unwrapList<LocalSnapshot>(
         (rawSnapshots || []) as (LocalSnapshot | EncryptedRecordEnvelope)[],
         STORE_SNAPSHOTS,
+        key
+      );
+      const auditLogsRes = await unwrapList<AuditLogEntry>(
+        (rawAuditLogs || []) as (AuditLogEntry | EncryptedRecordEnvelope)[],
+        STORE_AUDIT_LOGS,
         key
       );
 
@@ -570,25 +608,30 @@ export const storageAdapter = {
         attendance: attendanceRes.items,
         settings: mergedElectronSettings,
         snapshots: snapshotsRes.items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+        auditLogs: auditLogsRes.items.sort((a, b) => b.timestamp.localeCompare(a.timestamp)),
       };
     }
 
     const key = await ensureBrowserVaultKey();
-    const [rawCenters, rawChildren, rawAttendance, rawSettingsList, rawSnapshots] = await Promise.all([
-      idbGetAll<Center | EncryptedRecordEnvelope>(STORE_CENTERS),
-      idbGetAll<ChildRecord | EncryptedRecordEnvelope>(STORE_CHILDREN),
-      idbGetAll<AttendanceRecord | EncryptedRecordEnvelope>(STORE_ATTENDANCE),
-      idbGetAll<AppSettings | EncryptedRecordEnvelope>(STORE_SETTINGS),
-      idbGetAll<LocalSnapshot | EncryptedRecordEnvelope>(STORE_SNAPSHOTS),
-    ]);
+    const [rawCenters, rawChildren, rawAttendance, rawSettingsList, rawSnapshots, rawAuditLogs] =
+      await Promise.all([
+        idbGetAll<Center | EncryptedRecordEnvelope>(STORE_CENTERS),
+        idbGetAll<ChildRecord | EncryptedRecordEnvelope>(STORE_CHILDREN),
+        idbGetAll<AttendanceRecord | EncryptedRecordEnvelope>(STORE_ATTENDANCE),
+        idbGetAll<AppSettings | EncryptedRecordEnvelope>(STORE_SETTINGS),
+        idbGetAll<LocalSnapshot | EncryptedRecordEnvelope>(STORE_SNAPSHOTS),
+        idbGetAll<AuditLogEntry | EncryptedRecordEnvelope>(STORE_AUDIT_LOGS),
+      ]);
 
-    const [centersRes, childrenRes, attendanceRes, settingsRes, snapshotsRes] = await Promise.all([
-      unwrapList<Center>(rawCenters, STORE_CENTERS, key),
-      unwrapList<ChildRecord>(rawChildren, STORE_CHILDREN, key),
-      unwrapList<AttendanceRecord>(rawAttendance, STORE_ATTENDANCE, key),
-      unwrapList<AppSettings>(rawSettingsList, STORE_SETTINGS, key),
-      unwrapList<LocalSnapshot>(rawSnapshots, STORE_SNAPSHOTS, key),
-    ]);
+    const [centersRes, childrenRes, attendanceRes, settingsRes, snapshotsRes, auditLogsRes] =
+      await Promise.all([
+        unwrapList<Center>(rawCenters, STORE_CENTERS, key),
+        unwrapList<ChildRecord>(rawChildren, STORE_CHILDREN, key),
+        unwrapList<AttendanceRecord>(rawAttendance, STORE_ATTENDANCE, key),
+        unwrapList<AppSettings>(rawSettingsList, STORE_SETTINGS, key),
+        unwrapList<LocalSnapshot>(rawSnapshots, STORE_SNAPSHOTS, key),
+        unwrapList<AuditLogEntry>(rawAuditLogs, STORE_AUDIT_LOGS, key),
+      ]);
 
     // Seamless automatic migration: encrypt any legacy plaintext rows found in IndexedDB immediately
     if (key) {
@@ -628,6 +671,13 @@ export const storageAdapter = {
           )
         );
       }
+      if (auditLogsRes.plaintextItems.length > 0) {
+        migrateTasks.push(
+          Promise.all(auditLogsRes.plaintextItems.map((l) => encryptForBrowserStore(l, STORE_AUDIT_LOGS))).then((enc) =>
+            idbPutBulk(STORE_AUDIT_LOGS, enc)
+          )
+        );
+      }
       if (migrateTasks.length > 0) {
         await Promise.all(migrateTasks);
       }
@@ -648,6 +698,7 @@ export const storageAdapter = {
       attendance: attendanceRes.items,
       settings,
       snapshots: snapshotsRes.items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      auditLogs: auditLogsRes.items.sort((a, b) => b.timestamp.localeCompare(a.timestamp)),
     };
   },
 
@@ -865,5 +916,32 @@ export const storageAdapter = {
     }
 
     return { centers: nextCenters, children: nextChildren, attendance: nextAttendance };
+  },
+
+  async appendAuditLog(entry: AuditLogEntry): Promise<AuditLogEntry> {
+    if (this.isElectronDesktop()) {
+      if (window.bnisDesktop!.saveAuditLog) {
+        const payload = await wrapForElectronIfPassphrase(entry, STORE_AUDIT_LOGS, {
+          timestamp: entry.timestamp,
+          centerId: entry.centerId || '',
+        });
+        await window.bnisDesktop!.saveAuditLog(payload);
+      }
+      return entry;
+    }
+
+    const encrypted = await encryptForBrowserStore(entry, STORE_AUDIT_LOGS);
+    await idbPut(STORE_AUDIT_LOGS, encrypted);
+    // Keep rolling newest 2,000 encrypted audit records
+    const key = await ensureBrowserVaultKey();
+    const rawAll = await idbGetAll<AuditLogEntry | EncryptedRecordEnvelope>(STORE_AUDIT_LOGS);
+    if (rawAll.length > 2050) {
+      const { items: all } = await unwrapList<AuditLogEntry>(rawAll, STORE_AUDIT_LOGS, key);
+      const sorted = all.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+      for (const old of sorted.slice(2000)) {
+        await idbDelete(STORE_AUDIT_LOGS, old.id);
+      }
+    }
+    return entry;
   },
 };

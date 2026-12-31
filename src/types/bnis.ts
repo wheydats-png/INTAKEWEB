@@ -137,8 +137,37 @@ export interface AppSettings {
   pinSalt: string | null;
   lastBackupAt: string | null;
   backupReminderDismissedAt?: string | null;
+  usbBackupDirPath?: string | null;
+  lastUsbBackupAt?: string | null;
+  autoDailySnapshotEnabled?: boolean;
+  lastAutoSnapshotDate?: string | null;
   helpLanguage?: HelpLanguage;
   schemaVersion: number;
+}
+
+export type AuditLogAction =
+  | 'CREATE'
+  | 'UPDATE'
+  | 'DELETE'
+  | 'MERGE'
+  | 'BACKUP'
+  | 'RESTORE'
+  | 'SESSION';
+
+export type AuditLogEntity = 'CENTER' | 'CHILD' | 'ATTENDANCE' | 'SYSTEM';
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  operatorName: string;
+  action: AuditLogAction;
+  entityType: AuditLogEntity;
+  entityId: string;
+  centerId?: string;
+  centerName?: string;
+  recordLabel: string;
+  summary: string;
+  changedFields?: string[];
 }
 
 export interface SystemUpdateCheckResult {
@@ -301,6 +330,65 @@ export interface BnisDesktopBridge {
     }) => void
   ) => () => void;
   openOfficialReleasePage?: (url?: string) => Promise<boolean>;
+  getPackageInfo?: () => Promise<DesktopPackageInfo>;
+  openSystemLocation?: (
+    target:
+      | 'install-dir'
+      | 'resources-dir'
+      | 'licenses-dir'
+      | 'data-dir'
+      | 'license-file'
+      | 'third-party-licenses'
+      | 'security-doc'
+      | 'readme-doc'
+  ) => Promise<{ ok: boolean; path?: string; message?: string }>;
+  readLicenseDocument?: (
+    docId: 'license' | 'third-party' | 'security' | 'readme'
+  ) => Promise<{ ok: boolean; name?: string; label?: string; path?: string; content: string; message?: string }>;
+  launchUninstaller?: () => Promise<{ ok: boolean; message: string }>;
+  getAuditLogs?: () => Promise<AuditLogEntry[]>;
+  saveAuditLog?: (entry: AuditLogEntry) => Promise<void>;
+  chooseUsbBackupDirectory?: () => Promise<{ ok: boolean; canceled?: boolean; dirPath?: string }>;
+  checkUsbBackupDirectory?: (dirPath: string) => Promise<{ ok: boolean; writable: boolean; message?: string }>;
+  writeUsbEncryptedBackup?: (
+    dirPath: string,
+    filename: string,
+    encryptedJson: string
+  ) => Promise<{ ok: boolean; filePath?: string; sizeBytes?: number; message: string }>;
+}
+
+export interface DesktopPackageInfo {
+  isPackaged: boolean;
+  appVersion: string;
+  installDir: string;
+  exePath: string;
+  resourcesDir: string;
+  docsDir: string;
+  dbPath: string;
+  dataDir: string;
+  asarProtected: boolean;
+  devToolsLocked: boolean;
+  uninstallerPath: string;
+  uninstallerExists: boolean;
+  encryptionStatus: {
+    active: boolean;
+    algorithm: string;
+    keyProtection: string;
+    blindedIndexes: boolean;
+  };
+  licenseFiles: {
+    id: 'license' | 'third-party' | 'security' | 'readme';
+    name: string;
+    label: string;
+    path: string;
+    exists: boolean;
+    sizeBytes: number;
+  }[];
+  runtimeLicenses: {
+    name: string;
+    path: string;
+    sizeBytes: number;
+  }[];
 }
 
 declare global {

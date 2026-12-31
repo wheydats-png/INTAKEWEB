@@ -33,4 +33,14 @@ contextBridge.exposeInMainWorld('bnisDesktop', {
     return () => ipcRenderer.removeListener('bnis:updateDownloadProgress', handler);
   },
   openOfficialReleasePage: (url) => ipcRenderer.invoke('bnis:openOfficialReleasePage', url),
+  getPackageInfo: () => ipcRenderer.invoke('bnis:getPackageInfo'),
+  openSystemLocation: (target) => ipcRenderer.invoke('bnis:openSystemLocation', target),
+  readLicenseDocument: (docId) => ipcRenderer.invoke('bnis:readLicenseDocument', docId),
+  launchUninstaller: () => ipcRenderer.invoke('bnis:launchUninstaller'),
+  getAuditLogs: () => ipcRenderer.invoke('bnis:getAuditLogs'),
+  saveAuditLog: (entry) => ipcRenderer.invoke('bnis:saveAuditLog', entry),
+  chooseUsbBackupDirectory: () => ipcRenderer.invoke('bnis:chooseUsbBackupDirectory'),
+  checkUsbBackupDirectory: (dirPath) => ipcRenderer.invoke('bnis:checkUsbBackupDirectory', dirPath),
+  writeUsbEncryptedBackup: (dirPath, filename, encryptedJson) =>
+    ipcRenderer.invoke('bnis:writeUsbEncryptedBackup', dirPath, filename, encryptedJson),
 });

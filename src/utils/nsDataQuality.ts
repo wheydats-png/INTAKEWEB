@@ -1,5 +1,5 @@
 import { Center, ChildRecord, WeighingEntry } from '../types/bnis';
-import { formatChildIntakeName, formatDswdDate, todayIsoDate } from './formatters';
+import { formatChildIntakeName, formatDateInWords, todayIsoDate } from './formatters';
 import { evaluateChildWho } from './whoGrowth';
 
 export type NsIssueSeverity = 'ERROR' | 'WARNING';
@@ -226,7 +226,7 @@ export function auditChildNsDataIssues(
           'ERROR',
           label,
           `${label} date is before Date of Birth`,
-          `Weighing date (${formatDswdDate(date)}) is earlier than child DOB (${formatDswdDate(child.dob)}).`,
+          `Weighing date (${formatDateInWords(date)}) is earlier than child DOB (${formatDateInWords(child.dob)}).`,
           'Correct the weighing date or verify the child Date of Birth.'
         );
       } else if (date > today) {
@@ -235,7 +235,7 @@ export function auditChildNsDataIssues(
           'WARNING',
           label,
           `${label} date is in the future`,
-          `Weighing date (${formatDswdDate(date)}) is later than today (${formatDswdDate(today)}).`,
+          `Weighing date (${formatDateInWords(date)}) is later than today (${formatDateInWords(today)}).`,
           'Verify the year/month on the weighing date.'
         );
       }
@@ -277,7 +277,7 @@ export function auditChildNsDataIssues(
       'ERROR',
       'Midline (90d)',
       'Midline date is earlier than Baseline date',
-      `Midline (${formatDswdDate(midDate)}) precedes Baseline (${formatDswdDate(baseDate)}).`,
+      `Midline (${formatDateInWords(midDate)}) precedes Baseline (${formatDateInWords(baseDate)}).`,
       'Correct the Baseline or Midline weighing date.'
     );
   }
@@ -287,7 +287,7 @@ export function auditChildNsDataIssues(
       'ERROR',
       'Endline (180d)',
       'Endline date is earlier than Midline date',
-      `Endline (${formatDswdDate(endDate)}) precedes Midline (${formatDswdDate(midDate)}).`,
+      `Endline (${formatDateInWords(endDate)}) precedes Midline (${formatDateInWords(midDate)}).`,
       'Correct the Midline or Endline weighing date.'
     );
   } else if (hasBase && hasEnd && baseDate && endDate && endDate < baseDate) {
@@ -296,7 +296,7 @@ export function auditChildNsDataIssues(
       'ERROR',
       'Endline (180d)',
       'Endline date is earlier than Baseline date',
-      `Endline (${formatDswdDate(endDate)}) precedes Baseline (${formatDswdDate(baseDate)}).`,
+      `Endline (${formatDateInWords(endDate)}) precedes Baseline (${formatDateInWords(baseDate)}).`,
       'Correct the Baseline or Endline weighing date.'
     );
   }

@@ -17,7 +17,6 @@ import { AppSettings, Center, ChildRecord, ReferralStatus } from '../types/bnis'
 import {
   formatChildIntakeName,
   formatDateInWords,
-  formatDswdDate,
   referralStatusLabel,
   sortBeneficiariesOfficial,
   todayIsoDate,
@@ -716,8 +715,9 @@ export const NutritionRecoveryView: React.FC<NutritionRecoveryViewProps> = ({
                               compact
                               value={draftDate}
                               onChange={setDraftDate}
-                              placeholder="MMMM/DD/YYYY"
-                              ariaLabel="Referral Date"
+                              displayFormat="words"
+                              placeholder="e.g., 4 → April 15, 2026"
+                              ariaLabel="Referral Date in words"
                             />
                           </div>
                         ) : (
@@ -735,7 +735,7 @@ export const NutritionRecoveryView: React.FC<NutritionRecoveryViewProps> = ({
                             </span>
                             {child.referralDate && (
                               <div className="font-mono-num text-[#4B5669] dark:text-[#A3B0C5] mt-0.5">
-                                {formatDswdDate(child.referralDate)}
+                                {formatDateInWords(child.referralDate)}
                               </div>
                             )}
                           </div>

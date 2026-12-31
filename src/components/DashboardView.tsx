@@ -4,8 +4,10 @@ import {
   Building2,
   CalendarSync,
   Edit3,
+  FileSpreadsheet,
   FolderOpen,
   FolderPlus,
+  HardDrive,
   Search,
   Trash2,
   Users,
@@ -24,6 +26,8 @@ interface DashboardViewProps {
   onDeleteCenter: (center: Center) => void;
   onLoadSampleCenter: () => void;
   onRollForwardCenter: (center: Center) => void;
+  onOpenExcelMerge?: () => void;
+  onOpenUsbBackup?: () => void;
 }
 
 type SortField = 'facilityName' | 'lgu' | 'total' | 'atRisk';
@@ -38,6 +42,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onDeleteCenter,
   onLoadSampleCenter,
   onRollForwardCenter,
+  onOpenExcelMerge,
+  onOpenUsbBackup,
 }) => {
   const [search, setSearch] = useState('');
   const [provinceFilter, setProvinceFilter] = useState<string>('ALL');
@@ -261,6 +267,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <span className="h-4 w-px bg-[#9AA7BA] dark:bg-[#35435A] mx-0.5" />
               </>
             )}
+            {onOpenExcelMerge && (
+              <button
+                type="button"
+                onClick={onOpenExcelMerge}
+                className="inline-flex items-center gap-1 java-btn px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                title="Import or merge CDW Excel masterlist (.xlsx / .csv) with conflict preview"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#4D7C1F] dark:text-[#98CE5B]" />
+                Import / Merge Excel
+              </button>
+            )}
+            {onOpenUsbBackup && (
+              <button
+                type="button"
+                onClick={onOpenUsbBackup}
+                className="inline-flex items-center gap-1 java-btn px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                title="Open One-Click USB Flash Drive Backup & Recovery Snapshots"
+              >
+                <HardDrive className="w-3.5 h-3.5 text-[#1E4D8C] dark:text-[#6DA3F5]" />
+                USB Backup
+              </button>
+            )}
             <button
               type="button"
               onClick={onNewCenter}
@@ -342,6 +370,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <FolderPlus className="w-3.5 h-3.5" />
                 Create First Center
               </button>
+              {onOpenExcelMerge && (
+                <button
+                  type="button"
+                  onClick={onOpenExcelMerge}
+                  className="inline-flex items-center gap-1.5 java-btn px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-[#4D7C1F] dark:text-[#98CE5B]" />
+                  Import CDW Excel (.xlsx)
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onLoadSampleCenter}

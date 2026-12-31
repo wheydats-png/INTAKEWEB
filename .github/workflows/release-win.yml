@@ -133,8 +133,11 @@ jobs:
             "## BNIS Intake — DSWD Field Office XII (SFP CY 2026) · ${TAG}" \
             "" \
             "### Downloads" \
-            "- **BNIS-Intake-DSWD12-CY2026-Setup-${VERSION}.exe** — Official Windows Installer (in-place upgrade preserves all saved data)." \
+            "- **BNIS-Intake-DSWD12-CY2026-Setup-${VERSION}.exe** — Official Windows Installer with Start Menu & Control Panel **Uninstaller**, right-click **Open file location** support (\`resources/app.asar\`, \`LICENSE.txt\`, \`THIRD-PARTY-LICENSES.txt\`, \`SECURITY-AND-ENCRYPTION.txt\`), and in-place upgrade that preserves all saved data." \
             "- **BNIS-Intake-DSWD12-CY2026-Portable-${VERSION}.exe** — Portable single-file version (no installation required)." \
+            "" \
+            "### Encryption & Protection" \
+            "- Per-record **AES-256-GCM** encrypted database sealed via Windows DPAPI (\`%APPDATA%\\BNISIntake\\\`), HMAC-SHA256 blinded indexes, ASAR-protected application package, and production DevTools lockout." \
             "" \
             "Existing BNIS Intake users can update directly inside the app via **Check for System Updates**." \
             > release-notes.md
