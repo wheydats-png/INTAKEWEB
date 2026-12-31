@@ -132,56 +132,67 @@ function parseNumericCell(value: unknown, min: number, max: number): number | nu
   return Math.round(num * 100) / 100;
 }
 
+function formatValidatedIsoDate(year: number, month: number, day: number): string {
+  if (year < 1990 || year > 2035 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return '';
+  }
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
+  ) {
+    return '';
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 function parseDateCell(value: unknown): string {
   if (value === null || value === undefined || value === '') return '';
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    const y = value.getFullYear();
-    const m = String(value.getMonth() + 1).padStart(2, '0');
-    const d = String(value.getDate()).padStart(2, '0');
-    if (y >= 1990 && y <= 2035) return `${y}-${m}-${d}`;
-    return '';
+    // read-excel-file constructs UTC Date objects (Date.UTC(y, m - 1, d)); use UTC getters to prevent -1 day timezone shift
+    return formatValidatedIsoDate(value.getUTCFullYear(), value.getUTCMonth() + 1, value.getUTCDate());
   }
   if (typeof value === 'number' && value > 25000 && value < 60000) {
     // Excel serial date fallback
     const utcMs = Math.round((value - 25569) * 86400 * 1000);
     const dt = new Date(utcMs);
     if (!Number.isNaN(dt.getTime())) {
-      return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(
-        dt.getUTCDate()
-      ).padStart(2, '0')}`;
+      return formatValidatedIsoDate(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
     }
   }
   const text = sanitizeCellText(value, 40);
   if (!text) return '';
 
-  // ISO YYYY-MM-DD
+  // ISO YYYY-MM-DD or YYYY/MM/DD
   const isoMatch = text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
   if (isoMatch) {
-    const [, y, m, d] = isoMatch;
-    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+    return formatValidatedIsoDate(Number(isoMatch[1]), Number(isoMatch[2]), Number(isoMatch[3]));
   }
 
   // MM/DD/YYYY or MM-DD-YYYY
   const mdyMatch = text.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
   if (mdyMatch) {
-    const [, m, d, y] = mdyMatch;
-    const mNum = Number(m);
-    const dNum = Number(d);
-    if (mNum >= 1 && mNum <= 12 && dNum >= 1 && dNum <= 31) {
-      return `${y}-${String(mNum).padStart(2, '0')}-${String(dNum).padStart(2, '0')}`;
-    }
+    return formatValidatedIsoDate(Number(mdyMatch[3]), Number(mdyMatch[1]), Number(mdyMatch[2]));
+  }
+
+  // DSWD sheet slash format e.g. "JANUARY/15/2022" or "DEC/04/2025"
+  const dswdSlash = text.match(/^([A-Za-z]+)[/-](\d{1,2})[/-](\d{4})$/);
+  if (dswdSlash) {
+    const m = MONTH_MAP[dswdSlash[1].toLowerCase()];
+    if (m) return formatValidatedIsoDate(Number(dswdSlash[3]), Number(m), Number(dswdSlash[2]));
   }
 
   // Worded dates e.g., "April 12, 2022" or "12 Apr 2022"
   const worded1 = text.match(/^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/);
   if (worded1) {
     const m = MONTH_MAP[worded1[1].toLowerCase()];
-    if (m) return `${worded1[3]}-${m}-${worded1[2].padStart(2, '0')}`;
+    if (m) return formatValidatedIsoDate(Number(worded1[3]), Number(m), Number(worded1[2]));
   }
   const worded2 = text.match(/^(\d{1,2})\s+([A-Za-z]+),?\s+(\d{4})$/);
   if (worded2) {
     const m = MONTH_MAP[worded2[2].toLowerCase()];
-    if (m) return `${worded2[3]}-${m}-${worded2[1].padStart(2, '0')}`;
+    if (m) return formatValidatedIsoDate(Number(worded2[3]), Number(m), Number(worded2[1]));
   }
 
   return '';
@@ -202,25 +213,49 @@ function inferBeneficiaryType(rawValue: unknown, sheetName: string): Beneficiary
   return 'ORIGINAL';
 }
 
-function splitFullName(fullName: string): { lastName: string; firstName: string; middleName: string } {
+function cleanPlaceholderMiddle(raw: string): string {
+  const trimmed = raw.trim();
+  const upper = trimmed.toUpperCase();
+  if (!trimmed || upper === 'N/A' || upper === 'NONE' || upper === '-' || upper === 'NA') return '';
+  return trimmed;
+}
+
+function splitFullName(
+  fullName: string,
+  hintFirstMiddleLast = false
+): { lastName: string; firstName: string; middleName: string } {
   const clean = fullName.trim();
   if (!clean) return { lastName: '', firstName: '', middleName: '' };
   if (clean.includes(',')) {
-    const [lastPart, restPart = ''] = clean.split(',');
-    const tokens = restPart.trim().split(/\s+/).filter(Boolean);
-    if (tokens.length >= 2) {
-      const middle = tokens[tokens.length - 1];
-      const first = tokens.slice(0, -1).join(' ');
-      return { lastName: lastPart.trim(), firstName: first, middleName: middle };
+    const parts = clean.split(',').map((p) => p.trim());
+    // BNIS Intake export format: "FIRST, MIDDLE, LAST" (3 comma-separated parts)
+    if (parts.length >= 3) {
+      return {
+        firstName: parts[0],
+        middleName: cleanPlaceholderMiddle(parts[1]),
+        lastName: parts.slice(2).join(' ').trim(),
+      };
     }
-    return { lastName: lastPart.trim(), firstName: restPart.trim(), middleName: '' };
+    const [part0 = '', part1 = ''] = parts;
+    // When header explicitly specifies FIRST, MIDDLE, LAST, 2 comma parts represent "FIRST, LAST" (no middle name)
+    if (hintFirstMiddleLast) {
+      return { firstName: part0, middleName: '', lastName: part1 };
+    }
+    // Standard Philippine masterlist format: "LAST, FIRST [MIDDLE]"
+    const tokens = part1.split(/\s+/).filter(Boolean);
+    if (tokens.length >= 2) {
+      const middle = cleanPlaceholderMiddle(tokens[tokens.length - 1]);
+      const first = tokens.slice(0, -1).join(' ');
+      return { lastName: part0, firstName: first, middleName: middle };
+    }
+    return { lastName: part0, firstName: part1, middleName: '' };
   }
   const tokens = clean.split(/\s+/).filter(Boolean);
   if (tokens.length === 1) return { lastName: tokens[0], firstName: '', middleName: '' };
   if (tokens.length === 2) return { firstName: tokens[0], lastName: tokens[1], middleName: '' };
   return {
     firstName: tokens[0],
-    middleName: tokens.slice(1, -1).join(' '),
+    middleName: cleanPlaceholderMiddle(tokens.slice(1, -1).join(' ')),
     lastName: tokens[tokens.length - 1],
   };
 }
@@ -281,14 +316,51 @@ export function detectColumnMapping(headers: string[]): ColumnMapping {
     const h = normalizeHeader(raw);
     if (!h) return;
 
+    const isParentCol =
+      h.includes('parent') || h.includes('guardian') || h.includes('mother') || h.includes('father');
+
     if (h === 'child code' || h === 'code' || h === 'bnis code' || h === 'beneficiary code') {
       setIfEmpty('childCode', idx);
-    } else if (h.includes('beneficiary type') || h === 'type' || h === 'list type' || h === 'category') {
+    } else if (
+      h.includes('beneficiary type') ||
+      h === 'beneficiary list' ||
+      h === 'list type' ||
+      h === 'type'
+    ) {
       setIfEmpty('beneficiaryType', idx);
-    } else if (h.includes('parent') || h.includes('guardian') || h.includes('mother') || h.includes('father')) {
-      if (h.includes('last') || h.includes('surname')) setIfEmpty('parentLastName', idx);
-      else if (h.includes('first') || h.includes('given')) setIfEmpty('parentFirstName', idx);
-      else setIfEmpty('parentFullName', idx);
+    } else if (isParentCol) {
+      // Skip non-name parent columns (Parent Sex, Parent PSN, Parent with Disability, Solo Parent)
+      if (
+        h.includes('psn') ||
+        h.includes('philsys') ||
+        h.includes('sex') ||
+        h.includes('gender') ||
+        h.includes('disability') ||
+        h.includes('solo') ||
+        h.includes('income')
+      ) {
+        return;
+      }
+      if (h.includes('full name') || (h.includes('first') && h.includes('last'))) {
+        setIfEmpty('parentFullName', idx);
+      } else if (h.includes('last') || h.includes('surname')) {
+        setIfEmpty('parentLastName', idx);
+      } else if (h.includes('first') || h.includes('given')) {
+        setIfEmpty('parentFirstName', idx);
+      } else if (h.includes('name') || h === 'parent' || h === 'guardian' || h === 'mother' || h === 'father') {
+        setIfEmpty('parentFullName', idx);
+      }
+    } else if (
+      h === 'name' ||
+      h === 'full name' ||
+      h === 'child name' ||
+      h === 'name of child' ||
+      h === 'beneficiary name' ||
+      h === 'name of beneficiary' ||
+      h.startsWith('child full name') ||
+      h.startsWith('full name')
+    ) {
+      setIfEmpty('fullName', idx);
     } else if (h === 'last name' || h === 'surname' || h === 'family name' || h === 'child last name') {
       setIfEmpty('lastName', idx);
     } else if (h === 'first name' || h === 'given name' || h === 'child first name') {
@@ -297,16 +369,7 @@ export function detectColumnMapping(headers: string[]): ColumnMapping {
       setIfEmpty('middleName', idx);
     } else if (h === 'ext' || h === 'extension' || h === 'extension name' || h === 'suffix') {
       setIfEmpty('extensionName', idx);
-    } else if (
-      h === 'name' ||
-      h === 'full name' ||
-      h === 'child name' ||
-      h === 'name of child' ||
-      h === 'beneficiary name' ||
-      h === 'name of beneficiary'
-    ) {
-      setIfEmpty('fullName', idx);
-    } else if (h === 'sex' || h === 'gender') {
+    } else if (h === 'sex' || h === 'gender' || h === 'child sex') {
       setIfEmpty('sex', idx);
     } else if (
       h === 'dob' ||
@@ -320,7 +383,7 @@ export function detectColumnMapping(headers: string[]): ColumnMapping {
       setIfEmpty('childPsn', idx);
     } else if (h.includes('4ps') || h.includes('pantawid') || h.includes('household')) {
       setIfEmpty('pantawidHouseholdNo', idx);
-    } else if (h.includes('ip ') || h === 'ip' || h.includes('indigenous')) {
+    } else if (/\bip\b/.test(h) || h.includes('indigenous')) {
       setIfEmpty('ipAffiliation', idx);
     } else if (h.includes('disability') || h.includes('pwd')) {
       setIfEmpty('disabilityType', idx);
@@ -338,7 +401,15 @@ export function detectColumnMapping(headers: string[]): ColumnMapping {
       if (h.includes('date')) setIfEmpty('midlineDate', idx);
       else if (h.includes('weight') || h.includes('wt')) setIfEmpty('midlineWeight', idx);
       else if (h.includes('height') || h.includes('ht') || h.includes('length')) setIfEmpty('midlineHeight', idx);
-    } else if (h.includes('baseline') || h.includes('initial') || h.includes('entry') || h === 'weight' || h === 'height' || h === 'weight kg' || h === 'height cm') {
+    } else if (
+      h.includes('baseline') ||
+      h.includes('initial') ||
+      h.includes('entry') ||
+      h === 'weight' ||
+      h === 'height' ||
+      h === 'weight kg' ||
+      h === 'height cm'
+    ) {
       if (h.includes('date')) setIfEmpty('baselineDate', idx);
       else if (h.includes('weight') || h.includes('wt')) setIfEmpty('baselineWeight', idx);
       else if (h.includes('height') || h.includes('ht') || h.includes('length')) setIfEmpty('baselineHeight', idx);
@@ -461,6 +532,18 @@ export function buildStagedMergeRows(
     return row[colIdx];
   };
 
+  const isFirstMiddleLastHeader = (key: MergeFieldKey): boolean => {
+    const colIdx = mapping[key];
+    if (colIdx === undefined || colIdx < 0) return false;
+    const h = normalizeHeader(sheet.headers[colIdx] || '');
+    const firstPos = h.indexOf('first');
+    const lastPos = h.indexOf('last');
+    return firstPos !== -1 && lastPos !== -1 && firstPos < lastPos;
+  };
+
+  const childFullNameIsFml = isFirstMiddleLastHeader('fullName');
+  const parentFullNameIsFml = isFirstMiddleLastHeader('parentFullName');
+
   const staged: StagedMergeRow[] = [];
 
   sheet.rawRows.forEach((row, idx) => {
@@ -471,13 +554,13 @@ export function buildStagedMergeRows(
     const sourceRowNumber = sheet.headerRowIndex + idx + 2;
     let lastName = sanitizeCellText(getCell(row, 'lastName'), 60);
     let firstName = sanitizeCellText(getCell(row, 'firstName'), 60);
-    let middleName = sanitizeCellText(getCell(row, 'middleName'), 60);
+    let middleName = cleanPlaceholderMiddle(sanitizeCellText(getCell(row, 'middleName'), 60));
     const extensionName = sanitizeCellText(getCell(row, 'extensionName'), 20);
 
     if (!lastName && !firstName) {
       const fullNameRaw = sanitizeCellText(getCell(row, 'fullName'), 120);
       if (fullNameRaw) {
-        const split = splitFullName(fullNameRaw);
+        const split = splitFullName(fullNameRaw, childFullNameIsFml);
         lastName = split.lastName;
         firstName = split.firstName;
         if (!middleName) middleName = split.middleName;
@@ -508,7 +591,7 @@ export function buildStagedMergeRows(
     if (!parentLastName && !parentFirstName) {
       const pFull = sanitizeCellText(getCell(row, 'parentFullName'), 120);
       if (pFull) {
-        const split = splitFullName(pFull);
+        const split = splitFullName(pFull, parentFullNameIsFml);
         parentLastName = split.lastName;
         parentFirstName = split.firstName;
         parentMiddleName = split.middleName;
@@ -699,19 +782,36 @@ function mergeWeighingSmart(existing: WeighingEntry, incoming?: WeighingEntry): 
   };
 }
 
+function pickMeaningfulValue(existing: string | undefined, incoming: string | undefined): string {
+  const cur = (existing || '').trim();
+  const inc = (incoming || '').trim();
+  const isBlankOrNone = (v: string) => !v || v.toLowerCase() === 'none' || v.toLowerCase() === 'n/a';
+  if (!isBlankOrNone(cur)) return cur;
+  if (!isBlankOrNone(inc)) return inc;
+  return cur || inc || '';
+}
+
 export function buildMergedChildRecord(
   row: StagedMergeRow,
-  targetCenterId: string
+  targetCenterId: string,
+  usedCodes?: Set<string>
 ): ChildRecord | null {
   if (row.resolution === 'SKIP' || row.status === 'INVALID') return null;
   const now = new Date().toISOString();
   const inc = row.incomingDraft;
 
   if (!row.existingChild) {
+    const codePool = usedCodes ?? new Set<string>();
+    const assignedCode =
+      inc.childCode && !codePool.has(inc.childCode)
+        ? inc.childCode
+        : generateChildCode(codePool);
+    codePool.add(assignedCode);
+
     return {
       id: generateId('child'),
       centerId: targetCenterId,
-      childCode: inc.childCode || generateChildCode(new Set()),
+      childCode: assignedCode,
       beneficiaryType: inc.beneficiaryType || 'ORIGINAL',
       bnisEncoded: false,
       firstName: inc.firstName || '',
@@ -760,11 +860,14 @@ export function buildMergedChildRecord(
   }
 
   if (row.resolution === 'USE_INCOMING') {
+    const nextMiddleName = inc.middleName || cur.middleName;
+    const nextParentMiddleName = inc.parentMiddleName || cur.parentMiddleName;
     return {
       ...cur,
       beneficiaryType: inc.beneficiaryType || cur.beneficiaryType,
       firstName: inc.firstName || cur.firstName,
-      middleName: inc.middleName || cur.middleName,
+      middleName: nextMiddleName,
+      noMiddleName: !nextMiddleName,
       lastName: inc.lastName || cur.lastName,
       extensionName: inc.extensionName || cur.extensionName,
       sex: inc.sex || cur.sex,
@@ -773,7 +876,8 @@ export function buildMergedChildRecord(
       disabilityType: inc.disabilityType || cur.disabilityType,
       mealType: inc.mealType || cur.mealType,
       parentFirstName: inc.parentFirstName || cur.parentFirstName,
-      parentMiddleName: inc.parentMiddleName || cur.parentMiddleName,
+      parentMiddleName: nextParentMiddleName,
+      parentNoMiddleName: !nextParentMiddleName,
       parentLastName: inc.parentLastName || cur.parentLastName,
       pantawidHouseholdNo: inc.pantawidHouseholdNo || cur.pantawidHouseholdNo,
       ipAffiliation: inc.ipAffiliation || cur.ipAffiliation,
@@ -787,19 +891,22 @@ export function buildMergedChildRecord(
     };
   }
 
-  // SMART_MERGE: keep valid existing profile values, fill blank fields, and adopt incoming weighing measurements cleanly
+  // SMART_MERGE: keep valid existing profile values, fill blank/"None" fields, and adopt incoming weighing measurements cleanly
+  const mergedMiddle = cur.middleName || inc.middleName || '';
+  const mergedParentMiddle = cur.parentMiddleName || inc.parentMiddleName || '';
   return {
     ...cur,
-    middleName: cur.middleName || inc.middleName || '',
-    noMiddleName: !(cur.middleName || inc.middleName),
+    middleName: mergedMiddle,
+    noMiddleName: !mergedMiddle,
     extensionName: cur.extensionName || inc.extensionName || '',
     childPsn: cur.childPsn || inc.childPsn || '',
-    disabilityType: cur.disabilityType || inc.disabilityType || '',
+    disabilityType: pickMeaningfulValue(cur.disabilityType, inc.disabilityType),
     parentFirstName: cur.parentFirstName || inc.parentFirstName || '',
-    parentMiddleName: cur.parentMiddleName || inc.parentMiddleName || '',
+    parentMiddleName: mergedParentMiddle,
+    parentNoMiddleName: !mergedParentMiddle,
     parentLastName: cur.parentLastName || inc.parentLastName || '',
     pantawidHouseholdNo: cur.pantawidHouseholdNo || inc.pantawidHouseholdNo || '',
-    ipAffiliation: cur.ipAffiliation || inc.ipAffiliation || '',
+    ipAffiliation: pickMeaningfulValue(cur.ipAffiliation, inc.ipAffiliation),
     baseline: mergeWeighingSmart(cur.baseline, inc.baseline),
     midline90: mergeWeighingSmart(cur.midline90, inc.midline90),
     endline180: mergeWeighingSmart(cur.endline180, inc.endline180),

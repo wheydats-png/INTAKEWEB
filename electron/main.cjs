@@ -566,7 +566,8 @@ app.whenReady().then(() => {
         };
       }
       const targetPath = path.resolve(resolvedDir, filename.trim());
-      if (!targetPath.startsWith(resolvedDir + path.sep)) {
+      const dirPrefix = resolvedDir.endsWith(path.sep) ? resolvedDir : resolvedDir + path.sep;
+      if (!targetPath.startsWith(dirPrefix)) {
         return { ok: false, message: 'Blocked unsafe backup file path outside selected folder.' };
       }
       const tmpPath = `${targetPath}.tmp`;
@@ -791,7 +792,8 @@ app.whenReady().then(() => {
       fs.mkdirSync(updateDir, { recursive: true });
       targetFile = path.resolve(updateDir, `BNIS-Intake-Setup-${Date.now()}.exe`);
       // Strict path confinement check
-      if (!targetFile.startsWith(updateDir + path.sep)) {
+      const updateDirPrefix = updateDir.endsWith(path.sep) ? updateDir : updateDir + path.sep;
+      if (!targetFile.startsWith(updateDirPrefix)) {
         return { ok: false, message: 'Blocked unsafe update file path.' };
       }
 

@@ -147,24 +147,29 @@ function computeWhoZScore(value: number, lms: LmsPoint): number {
   const { L, M, S } = lms;
   if (value <= 0 || M <= 0 || S <= 0) return 0;
 
+  const isNearZeroL = Math.abs(L) < 1e-6;
+  const sdBoundary = (k: number): number =>
+    isNearZeroL ? M * Math.exp(S * k) : M * Math.pow(1 + L * S * k, 1 / L);
+
   let z: number;
-  if (Math.abs(L) < 1e-6) {
+  if (isNearZeroL) {
     z = Math.log(value / M) / S;
   } else {
     z = (Math.pow(value / M, L) - 1) / (L * S);
   }
 
   if (z > 3) {
-    const sd3Pos = M * Math.pow(1 + L * S * 3, 1 / L);
-    const sd2Pos = M * Math.pow(1 + L * S * 2, 1 / L);
+    const sd3Pos = sdBoundary(3);
+    const sd2Pos = sdBoundary(2);
     const sd23Pos = sd3Pos - sd2Pos;
-    z = 3 + (value - sd3Pos) / sd23Pos;
+    if (sd23Pos > 0) z = 3 + (value - sd3Pos) / sd23Pos;
   } else if (z < -3) {
-    const sd3Neg = M * Math.pow(1 + L * S * -3, 1 / L);
-    const sd2Neg = M * Math.pow(1 + L * S * -2, 1 / L);
+    const sd3Neg = sdBoundary(-3);
+    const sd2Neg = sdBoundary(-2);
     const sd23Neg = sd2Neg - sd3Neg;
-    z = -3 + (value - sd3Neg) / sd23Neg;
+    if (sd23Neg > 0) z = -3 + (value - sd3Neg) / sd23Neg;
   }
+  if (!Number.isFinite(z)) return 0;
   return Math.round(z * 100) / 100;
 }
 

@@ -242,8 +242,8 @@ export default function App() {
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
       void checkForSystemUpdates().then((result) => {
         setUpdateState(result);
-        const latestSettings = settingsRef.current;
-        const nextSettings: AppSettings = { ...latestSettings, lastUpdateCheckAt: result.checkedAt };
+        const nextSettings: AppSettings = { ...settingsRef.current, lastUpdateCheckAt: result.checkedAt };
+        settingsRef.current = nextSettings;
         setSettings(nextSettings);
         void storageAdapter.saveSettings(nextSettings);
       });
@@ -318,8 +318,17 @@ export default function App() {
     return true;
   }, [centers.length, childrenRecords.length, settings.lastBackupAt, settings.backupReminderDismissedAt]);
 
-  // Desktop Keyboard Shortcuts (Ctrl+N New Child/Center)
+  // Desktop Keyboard Shortcuts (Ctrl+N New Child/Center) — disabled while any auth/privacy gate is active
+  const isGateActive =
+    loading ||
+    vaultLocked ||
+    sessionLoggedOut ||
+    Boolean(settings.pinEnabled && !pinUnlocked && settings.pinHash && settings.pinSalt) ||
+    !settings.privacyAgreementAccepted ||
+    settings.privacyAgreementVersion !== CURRENT_PRIVACY_AGREEMENT_VERSION;
+
   useEffect(() => {
+    if (isGateActive) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
         e.preventDefault();
@@ -338,7 +347,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeCenter, isCenterSubView]);
+  }, [activeCenter, isCenterSubView, isGateActive]);
 
   const autoSnapshotRunningRef = useRef(false);
 
@@ -350,6 +359,7 @@ export default function App() {
       entityLabel: string;
       centerId?: string | null;
       centerName?: string;
+      operatorNameOverride?: string;
       summary: string;
     }) => {
       try {
@@ -360,7 +370,7 @@ export default function App() {
         const entry: AuditLogEntry = {
           id: generateId(),
           timestamp: new Date().toISOString(),
-          operatorName: operatorName.trim() || 'Workstation Operator',
+          operatorName: (params.operatorNameOverride || operatorName).trim() || 'Workstation Operator',
           action: params.action,
           entityType: params.entityType,
           entityId: params.entityId,
@@ -403,6 +413,7 @@ export default function App() {
           ...settingsRef.current,
           lastAutoSnapshotDate: today,
         };
+        settingsRef.current = nextSettings;
         setSettings(nextSettings);
         await storageAdapter.saveSettings(nextSettings);
         const reloaded = await storageAdapter.loadAll();
@@ -418,7 +429,8 @@ export default function App() {
 
   // Persistence Handlers
   const handleUpdateSettings = async (patch: Partial<AppSettings>) => {
-    const next: AppSettings = { ...settings, ...patch };
+    const next: AppSettings = { ...settingsRef.current, ...patch };
+    settingsRef.current = next;
     setSettings(next);
     await storageAdapter.saveSettings(next);
   };
@@ -596,16 +608,21 @@ export default function App() {
     const reloaded = await storageAdapter.loadAll();
     setSnapshots(reloaded.snapshots);
 
+    const mergedCenters = centers.some((c) => c.id === params.targetCenter.id)
+      ? centers
+      : [params.targetCenter, ...centers];
+
     await recordAuditLog({
       action: 'MERGE',
       entityType: 'SYSTEM',
       entityId: params.targetCenter.id,
       entityLabel: params.targetCenter.facilityName,
       centerId: params.targetCenter.id,
+      centerName: params.targetCenter.facilityName,
       summary: `Merged "${params.fileName}": +${params.newCount} new, ${params.updatedCount} updated, ${params.skippedCount} skipped (Pre-merge recovery snapshot saved)`,
     });
 
-    void maybeRunDailyAutoSnapshot(centers, nextChildren, attendanceRecords);
+    void maybeRunDailyAutoSnapshot(mergedCenters, nextChildren, attendanceRecords);
     setExcelMergeOpen(false);
     setActiveCenterId(params.targetCenter.id);
     setView('ROSTER');
@@ -867,7 +884,7 @@ export default function App() {
     const payload = buildBackupPayload();
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = todayIsoDate();
     const a = document.createElement('a');
     a.href = url;
     a.download = `BNIS_Intake_DSWD12_Backup_${stamp}.json`;
@@ -893,7 +910,7 @@ export default function App() {
       type: 'application/json',
     });
     const url = URL.createObjectURL(blob);
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = todayIsoDate();
     const a = document.createElement('a');
     a.href = url;
     a.download = `BNIS_Intake_DSWD12_Encrypted_Vault_${stamp}.bnis.json`;
@@ -941,8 +958,11 @@ export default function App() {
     setVaultLocked(true);
   };
 
-  const executeLogout = () => {
-    void recordAuditLog({
+  const executeLogout = async () => {
+    setConfirmDialog(null);
+    setPrivacyReviewOpen(false);
+    // Await audit log write BEFORE locking the vault key so the entry encrypts and persists reliably
+    await recordAuditLog({
       action: 'SESSION',
       entityType: 'SYSTEM',
       entityId: 'session-logout',
@@ -992,8 +1012,8 @@ export default function App() {
       message: logoutMsg,
       confirmLabel: 'Logout Now',
       danger: true,
-      onConfirm: () => {
-        executeLogout();
+      onConfirm: async () => {
+        await executeLogout();
       },
     });
   };
@@ -1138,6 +1158,7 @@ export default function App() {
       entityType: 'SYSTEM',
       entityId: `dpa-${CURRENT_PRIVACY_AGREEMENT_VERSION}`,
       entityLabel: 'Data Privacy Agreement (RA 10173)',
+      operatorNameOverride: resolvedName,
       summary: `Accepted RA 10173 Data Privacy & Confidentiality Agreement (${CURRENT_PRIVACY_AGREEMENT_VERSION}) as ${resolvedName}`,
     });
     notify('Data Privacy Agreement (RA 10173) accepted and recorded in the offline Audit Log.', 'success');

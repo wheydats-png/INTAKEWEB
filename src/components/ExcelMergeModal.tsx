@@ -20,7 +20,7 @@ import {
   buildStagedMergeRows,
   parseSpreadsheetFile,
 } from '../utils/excelMerge';
-import { generateId } from '../utils/formatters';
+import { generateId, todayIsoDate } from '../utils/formatters';
 
 interface ExcelMergeModalProps {
   centers: Center[];
@@ -178,6 +178,13 @@ export const ExcelMergeModal: React.FC<ExcelMergeModalProps> = ({
 
   const handleApplyMerge = async () => {
     if (!workbook || !activeSheet) return;
+    setParseError(null);
+
+    if (approvedSummary.toCreate + approvedSummary.toUpdate === 0) {
+      setParseError('No new or updated rows are approved for merge. Adjust row actions first.');
+      return;
+    }
+
     let targetCenter = centers.find((c) => c.id === targetCenterId) || null;
 
     if (targetCenterId === '__NEW__') {
@@ -186,6 +193,7 @@ export const ExcelMergeModal: React.FC<ExcelMergeModalProps> = ({
         return;
       }
       const now = new Date().toISOString();
+      const today = todayIsoDate();
       targetCenter = {
         id: generateId('center'),
         cycleYear: 'CY 2026',
@@ -199,23 +207,15 @@ export const ExcelMergeModal: React.FC<ExcelMergeModalProps> = ({
         communityGarden: false,
         washFacility: false,
         preparedByName: '',
-        preparedByDate: now.slice(0, 10),
+        preparedByDate: today,
         notedByName: '',
-        notedByDate: now.slice(0, 10),
+        notedByDate: today,
         approvedByName: '',
-        approvedByDate: now.slice(0, 10),
+        approvedByDate: today,
         feedingTargetDays: 120,
         createdAt: now,
         updatedAt: now,
       };
-      setCommitting(true);
-      try {
-        await onCreateQuickCenter(targetCenter);
-      } catch (err) {
-        setCommitting(false);
-        setParseError(err instanceof Error ? err.message : 'Failed to create new center.');
-        return;
-      }
     }
 
     if (!targetCenter) {
@@ -223,20 +223,23 @@ export const ExcelMergeModal: React.FC<ExcelMergeModalProps> = ({
       return;
     }
 
+    const usedCodes = new Set(childrenRecords.map((c) => c.childCode.trim().toUpperCase()).filter(Boolean));
     const recordsToSave: ChildRecord[] = [];
     for (const row of stagedRows) {
-      const built = buildMergedChildRecord(row, targetCenter.id);
+      const built = buildMergedChildRecord(row, targetCenter.id, usedCodes);
       if (built) recordsToSave.push(built);
     }
 
     if (recordsToSave.length === 0) {
       setParseError('No new or updated rows are approved for merge. Adjust row actions first.');
-      setCommitting(false);
       return;
     }
 
     setCommitting(true);
     try {
+      if (targetCenterId === '__NEW__') {
+        await onCreateQuickCenter(targetCenter);
+      }
       await onCommitMerge({
         targetCenter,
         recordsToSave,
@@ -245,7 +248,10 @@ export const ExcelMergeModal: React.FC<ExcelMergeModalProps> = ({
         skippedCount: approvedSummary.toSkip,
         fileName: workbook.fileName,
       });
-      onClose();
+    } catch (err) {
+      setParseError(
+        err instanceof Error ? err.message : 'Failed to commit Excel merge. Please try again.'
+      );
     } finally {
       setCommitting(false);
     }
